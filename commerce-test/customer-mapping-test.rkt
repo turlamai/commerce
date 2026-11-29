@@ -1,0 +1,25 @@
+#lang racket/base
+(require rackunit db racket/file commerce/private/customer-mapping)
+(module+ test
+  (define file (make-temporary-file "commerce-customer-~a.sqlite"))
+  (define conn #f)
+  (dynamic-wind
+    void
+    (lambda ()
+      (set! conn (sqlite3-connect #:database file #:mode 'create))
+      (initialize-customer-mapping! conn)
+      (check-false (lookup-customer-id conn "https://id.example" "subject"))
+      (define id (resolve-customer-id! conn "https://id.example" "subject"))
+      (check-true (regexp-match? #px"^cus_[0-9a-f]{64}$" id))
+      (check-equal? (resolve-customer-id! conn "https://id.example" "subject") id)
+      (check-not-equal? (resolve-customer-id! conn "https://other.example" "subject") id)
+      (check-not-equal? (resolve-customer-id! conn "https://id.example" "Subject") id)
+      (check-exn exn:fail? (lambda () (resolve-customer-id! conn "" "subject")))
+      (disconnect conn)
+      (set! conn (sqlite3-connect #:database file #:mode 'read/write))
+      (initialize-customer-mapping! conn)
+      (check-equal? (lookup-customer-id conn "https://id.example" "subject") id)
+      (check-equal? (resolve-customer-id! conn "https://id.example" "subject") id))
+    (lambda ()
+      (when (and conn (connected? conn)) (disconnect conn))
+      (delete-file file))))
