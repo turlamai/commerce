@@ -176,6 +176,12 @@
                 AND redeemed_at IS NULL AND expires_at > ?
                 AND NOT EXISTS (SELECT 1 FROM commerce_recovery_grant_v1 AS other
                   WHERE other.operation_id = ?)
+                AND NOT EXISTS (
+                  SELECT 1 FROM commerce_recovery_grant_v1 AS pending
+                  WHERE pending.product_id = commerce_recovery_grant_v1.product_id
+                    AND pending.account_id = commerce_recovery_grant_v1.account_id
+                    AND pending.redeemed_at IS NOT NULL
+                    AND pending.completed_at IS NULL)
                 AND EXISTS (
                   SELECT 1 FROM commerce_customer_product_account_v1 AS b
                   WHERE b.product_id = commerce_recovery_grant_v1.product_id
