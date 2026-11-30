@@ -38,6 +38,17 @@
        FOREIGN KEY (customer_id) REFERENCES commerce_customer_identity_v1(customer_id)
      )")
   (query-exec conn
+    "CREATE TABLE IF NOT EXISTS commerce_customer_web_session_v1 (
+       digest BLOB PRIMARY KEY NOT NULL,
+       csrf_digest BLOB NOT NULL,
+       customer_id TEXT NOT NULL,
+       authenticated_at INTEGER NOT NULL,
+       created_at INTEGER NOT NULL,
+       expires_at INTEGER NOT NULL,
+       revoked_at INTEGER,
+       FOREIGN KEY (customer_id) REFERENCES commerce_customer_identity_v1(customer_id)
+     )")
+  (query-exec conn
     "CREATE TABLE IF NOT EXISTS commerce_recovery_grant_v1 (
        digest BLOB PRIMARY KEY NOT NULL,
        customer_id TEXT NOT NULL,
