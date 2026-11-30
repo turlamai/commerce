@@ -78,6 +78,7 @@
         (storage-close storage)
         ;; Reconstruct the preceding schema without customer data.
         (define sql (sqlite3-connect #:database live #:mode 'read/write))
+        (query-exec sql "DROP TABLE commerce_recovery_grant_v1")
         (query-exec sql "DROP TABLE commerce_customer_product_account_v1")
         (query-exec sql "DROP TABLE commerce_customer_identity_v1")
         (query-exec sql "PRAGMA user_version = 9")
@@ -120,4 +121,28 @@
         (check-equal? (customer-product-accounts conn alice "publy") '("legacy-account"))
         (check-equal? (customer-product-accounts conn bob "publy") '())
         (check-equal? (customer-product-accounts conn bob "another-product") '("legacy-account")))
+      (lambda () (disconnect conn)))))
+
+(module+ test
+  (test-case "recovery grants are scoped, expiring and single-use"
+    (define conn (sqlite3-connect #:database 'memory))
+    (dynamic-wind
+      void
+      (lambda ()
+        (query-exec conn "PRAGMA foreign_keys = ON")
+        (initialize-customer-mapping! conn)
+        (define alice (resolve-customer-id! conn "https://id.example" "alice"))
+        (define bob (resolve-customer-id! conn "https://id.example" "bob"))
+        (check-true (bind-product-account! conn alice "publy" "account-a"))
+        (check-false (issue-recovery-grant! conn bob "publy" "account-a" 100))
+        (define token (issue-recovery-grant! conn alice "publy" "account-a" 100))
+        (check-true (regexp-match? #px"^rec_[0-9a-f]{64}$" token))
+        (check-equal? (query-value conn "SELECT length(digest) FROM commerce_recovery_grant_v1") 32)
+        (check-false (redeem-recovery-grant! conn "other-product" "account-a" token 101))
+        (check-false (redeem-recovery-grant! conn "publy" "account-b" token 101))
+        (check-false (redeem-recovery-grant! conn "publy" "account-a" "invalid" 101))
+        (check-true (redeem-recovery-grant! conn "publy" "account-a" token 399))
+        (check-false (redeem-recovery-grant! conn "publy" "account-a" token 399))
+        (define expired (issue-recovery-grant! conn alice "publy" "account-a" 500))
+        (check-false (redeem-recovery-grant! conn "publy" "account-a" expired 800)))
       (lambda () (disconnect conn)))))
