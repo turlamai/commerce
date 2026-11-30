@@ -1,5 +1,5 @@
 #lang racket/base
-(require rackunit db net/url racket/promise web-server/http
+(require rackunit db json net/url racket/promise web-server/http
          commerce/private/customer-mapping
          commerce/private/customer-identity
          commerce/private/customer-login-callback
@@ -8,6 +8,10 @@
 (define (req method target [headers '()] [body #f])
   (request method (string->url target) headers (delay '()) body
            "127.0.0.1" 443 "127.0.0.1"))
+(define (response-body response)
+  (define out (open-output-bytes))
+  ((response-output response) out)
+  (get-output-bytes out))
 (define (response-header response name)
   (for/first ([h (in-list (response-headers response))]
               #:when (bytes=? (header-field h) name))
@@ -46,7 +50,9 @@
                                (list (header #"Location" #"https://id.example/authorize")) '()))
          #:callback callback))
       (for ([target '("/customer" "/customer/assets/portal.css" "/customer/assets/portal.js")])
-        (check-equal? (response-code (router (req #"GET" target))) 200))
+        (define asset (router (req #"GET" target)))
+        (check-equal? (response-code asset) 200)
+        (check-true (positive? (bytes-length (response-body asset)))))
       (check-equal? (response-code (router (req #"POST" "/customer"))) 404)
       (check-equal? (response-code (router (req #"GET" "/customer/unknown"))) 404)
       (check-equal? (response-code (router (req #"POST" "/customer/callback?code=fixture"))) 404)
@@ -64,7 +70,17 @@
       (define headers (list (header #"Cookie" pair)
                             (header #"Origin" #"https://customer.example")
                             (header #"Content-Type" #"application/json")))
-      (check-equal? (response-code (router (req #"POST" "/v1/customer/session" headers #"{}"))) 200)
+      (define bootstrap (router (req #"POST" "/v1/customer/session" headers #"{}")))
+      (check-equal? (response-code bootstrap) 200)
+      (define csrf (hash-ref (bytes->jsexpr (response-body bootstrap)) 'csrf_token))
+      (define authorized (cons (header #"X-Commerce-CSRF" (string->bytes/utf-8 csrf)) headers))
+      (define accounts (router (req #"POST" "/v1/customer/accounts" authorized #"{\"product_id\":\"publy\"}")))
+      (check-equal? (response-code accounts) 200)
+      (check-equal? (bytes->jsexpr (response-body accounts)) (hasheq 'accounts '()))
+      (define logout (router (req #"POST" "/v1/customer/logout" authorized #"{}")))
+      (check-equal? (response-code logout) 200)
+      (check-true (bytes? (response-header logout #"Set-Cookie")))
+      (check-equal? (response-code (router (req #"POST" "/v1/customer/session" headers #"{}"))) 401)
       (check-equal? (response-code (router (req #"POST" "/v1/customer/session"
                                                  (cons (header #"Origin" #"https://evil.example") headers)
                                                  #"{}"))) 403))
