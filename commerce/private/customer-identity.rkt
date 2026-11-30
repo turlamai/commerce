@@ -13,6 +13,7 @@
          lookup-web-session
          revoke-web-session!
          web-session-csrf-valid?
+         refresh-web-session-csrf!
          customer-session-recent?)
 (require db racket/random openssl/sha1 "customer-mapping.rkt")
 
@@ -135,4 +136,19 @@
               WHERE digest = ? AND revoked_at IS NULL AND created_at <= ?"
              now (token-digest token) now)
            (= (query-value conn "SELECT changes()") 1))
+         #:option 'immediate)))
+
+;; Same-origin bootstrap only. Rotate the CSRF proof without extending
+;; the session lifetime. A reload invalidates previous tabs' proofs.
+(define (refresh-web-session-csrf! conn token now)
+  (and (session-token? token) (timestamp? now)
+       (call-with-transaction conn
+         (lambda ()
+           (define csrf (random-token "csrf_"))
+           (query-exec conn
+             "UPDATE commerce_customer_web_session_v1 SET csrf_digest = ?
+              WHERE digest = ? AND revoked_at IS NULL
+                AND created_at <= ? AND expires_at > ?"
+             (token-digest csrf) (token-digest token) now now)
+           (and (= (query-value conn "SELECT changes()") 1) csrf))
          #:option 'immediate)))
