@@ -6,7 +6,7 @@
     (list (header #"Cache-Control" #"no-store")
           (header #"X-Content-Type-Options" #"nosniff"))
     (list
-     #<<JS
+     (string->bytes/utf-8 #<<JS
 "use strict";
 const byId = id => document.getElementById(id);
 let csrf = null;
@@ -73,4 +73,4 @@ run(async () => {
   await loadAccounts();
 });
 JS
-)))
+))))
