@@ -3,13 +3,15 @@
 ;; Internal domain boundary. Call only after a trusted identity adapter has
 ;; validated the issuer, subject, audience, signature and session. This module
 ;; does not authenticate tokens or accept browser-provided identity claims.
-(require db racket/random)
+(require db racket/random openssl/sha1)
 (provide initialize-customer-mapping!
          lookup-customer-id
          resolve-customer-id!
          bind-product-account!
          product-account-owner
-         customer-product-accounts)
+         customer-product-accounts
+         issue-recovery-grant!
+         redeem-recovery-grant!)
 
 (define (check-identity who issuer subject)
   (unless (and (string? issuer) (<= 1 (string-length issuer) 2048)
@@ -31,6 +33,17 @@
        customer_id TEXT NOT NULL,
        PRIMARY KEY (product_id, account_id),
        FOREIGN KEY (customer_id) REFERENCES commerce_customer_identity_v1(customer_id)
+     )")
+  (query-exec conn
+    "CREATE TABLE IF NOT EXISTS commerce_recovery_grant_v1 (
+       digest BLOB PRIMARY KEY NOT NULL,
+       customer_id TEXT NOT NULL,
+       product_id TEXT NOT NULL,
+       account_id TEXT NOT NULL,
+       expires_at INTEGER NOT NULL,
+       redeemed_at INTEGER,
+       FOREIGN KEY (product_id, account_id)
+         REFERENCES commerce_customer_product_account_v1(product_id, account_id)
      )"))
 
 (define (lookup-customer-id conn issuer subject)
@@ -98,3 +111,53 @@
     "SELECT account_id FROM commerce_customer_product_account_v1
      WHERE customer_id = ? AND product_id = ? ORDER BY account_id"
     customer product))
+
+;; Internal prototype: caller must establish recent authenticated customer
+;; identity on issuance and authenticated product-service identity on redemption.
+;; Consuming a grant does NOT itself rotate a product credential. A later
+;; durable product-side operation protocol must handle ambiguous delivery.
+(define (valid-time? now)
+  (and (exact-nonnegative-integer? now) (<= now (- 9223372036854775807 300))))
+
+(define (grant-digest token)
+  (sha256-bytes (open-input-bytes (string->bytes/utf-8 token))))
+
+(define (issue-recovery-grant! conn customer product account now)
+  (check-product-account 'issue-recovery-grant! product account)
+  (unless (valid-time? now) (error 'issue-recovery-grant! "invalid trusted time"))
+  (unless (and (string? customer)
+               (regexp-match? #px"^cus_[0-9a-f]{64}$" customer))
+    (error 'issue-recovery-grant! "invalid customer identifier"))
+  (define token (string-append "rec_" (substring (fresh-customer-id) 4)))
+  (call-with-transaction conn
+    (lambda ()
+      (if (equal? (product-account-owner conn product account) customer)
+          (begin
+            (query-exec conn
+              "INSERT INTO commerce_recovery_grant_v1
+               (digest, customer_id, product_id, account_id, expires_at)
+               VALUES (?, ?, ?, ?, ?)"
+              (grant-digest token) customer product account (+ now 300))
+            token)
+          #f))
+    #:option 'immediate))
+
+(define (redeem-recovery-grant! conn product account token now)
+  (check-product-account 'redeem-recovery-grant! product account)
+  (unless (valid-time? now) (error 'redeem-recovery-grant! "invalid trusted time"))
+  (and (string? token)
+       (regexp-match? #px"^rec_[0-9a-f]{64}$" token)
+       (call-with-transaction conn
+         (lambda ()
+           (query-exec conn
+             "UPDATE commerce_recovery_grant_v1 SET redeemed_at = ?
+              WHERE digest = ? AND product_id = ? AND account_id = ?
+                AND redeemed_at IS NULL AND expires_at > ?
+                AND EXISTS (
+                  SELECT 1 FROM commerce_customer_product_account_v1 AS b
+                  WHERE b.product_id = commerce_recovery_grant_v1.product_id
+                    AND b.account_id = commerce_recovery_grant_v1.account_id
+                    AND b.customer_id = commerce_recovery_grant_v1.customer_id)"
+             now (grant-digest token) product account now)
+           (= (query-value conn "SELECT changes()") 1))
+         #:option 'immediate)))
