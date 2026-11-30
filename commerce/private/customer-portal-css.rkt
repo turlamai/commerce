@@ -6,7 +6,7 @@
     (list (header #"Cache-Control" #"no-store")
           (header #"X-Content-Type-Options" #"nosniff"))
     (list
-     #<<CSS
+     (string->bytes/utf-8 #<<CSS
 :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.6; }
 * { box-sizing: border-box; }
 body { margin: 0; background: Canvas; color: CanvasText; }
@@ -24,4 +24,4 @@ li { overflow-wrap: anywhere; margin: 12px 0; }
 [hidden] { display: none !important; }
 #status { min-height: 1.6em; overflow-wrap: anywhere; }
 CSS
-)))
+))))
