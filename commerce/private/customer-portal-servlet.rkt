@@ -1,0 +1,46 @@
+#lang racket/base
+;; Explicit opt-in router; no public listener or identity-provider credentials
+;; are installed by importing this module. Login handlers must implement the
+;; full trusted OIDC flow, including one-use state, nonce and PKCE.
+(provide make-customer-portal-servlet)
+(require net/url web-server/http
+         "customer-servlet.rkt" "customer-portal.rkt"
+         "customer-portal-css.rkt" "customer-portal-js.rkt")
+
+(define (not-found)
+  (response/full 404 #"Not Found" (current-seconds) #"text/plain; charset=utf-8"
+    (list (header #"Cache-Control" #"no-store")
+          (header #"X-Content-Type-Options" #"nosniff"))
+    (list #"Not found")))
+
+(define (make-customer-portal-servlet
+         #:with-connection with-connection #:origin origin
+         #:login login #:callback callback #:clock [clock current-seconds])
+  (unless (and (procedure? login) (procedure-arity-includes? login 1)
+               (procedure? callback) (procedure-arity-includes? callback 1))
+    (error 'make-customer-portal-servlet "trusted login handlers required"))
+  (define api (make-customer-api-servlet #:with-connection with-connection
+                                        #:origin origin #:clock clock))
+  (lambda (request)
+    (define uri (request-uri request))
+    (define target (url->string uri))
+    (define method (request-method request))
+    (cond
+      [(and (equal? method #"GET") (equal? target "/customer"))
+       (customer-portal-page)]
+      [(and (equal? method #"GET") (equal? target "/customer/assets/portal.css"))
+       (customer-portal-css)]
+      [(and (equal? method #"GET") (equal? target "/customer/assets/portal.js"))
+       (customer-portal-js)]
+      [(and (equal? method #"GET") (equal? target "/customer/login"))
+       (login request)]
+      [(and (equal? method #"GET")
+            (not (url-host uri)) (not (url-scheme uri))
+            (not (url-fragment uri))
+            (regexp-match? #px"^/customer/callback(?:[?].*)?$" target))
+       (callback request)]
+      [(and (equal? method #"POST")
+            (member target '("/v1/customer/session" "/v1/customer/accounts"
+                             "/v1/customer/recovery" "/v1/customer/logout")))
+       (api request)]
+      [else (not-found)])))
