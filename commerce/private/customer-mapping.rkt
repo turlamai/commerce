@@ -11,7 +11,9 @@
          product-account-owner
          customer-product-accounts
          issue-recovery-grant!
-         redeem-recovery-grant!)
+         redeem-recovery-grant!
+         recovery-operation-status
+         complete-recovery-operation!)
 
 (define (check-identity who issuer subject)
   (unless (and (string? issuer) (<= 1 (string-length issuer) 2048)
@@ -42,6 +44,8 @@
        account_id TEXT NOT NULL,
        expires_at INTEGER NOT NULL,
        redeemed_at INTEGER,
+       operation_id TEXT UNIQUE,
+       completed_at INTEGER,
        FOREIGN KEY (product_id, account_id)
          REFERENCES commerce_customer_product_account_v1(product_id, account_id)
      )"))
@@ -114,8 +118,9 @@
 
 ;; Internal prototype: caller must establish recent authenticated customer
 ;; identity on issuance and authenticated product-service identity on redemption.
-;; Consuming a grant does NOT itself rotate a product credential. A later
-;; durable product-side operation protocol must handle ambiguous delivery.
+;; Consuming a grant reserves a durable operation, not a rotated credential.
+;; The product must persist the operation ID with its rotation atomically.
+;; A trusted product adapter may inspect or acknowledge the operation.
 (define (valid-time? now)
   (and (exact-nonnegative-integer? now) (<= now (- 9223372036854775807 300))))
 
@@ -142,15 +147,17 @@
           #f))
     #:option 'immediate))
 
-(define (redeem-recovery-grant! conn product account token now)
+(define (redeem-recovery-grant! conn product account token now #:operation-id [operation-id #f])
   (check-product-account 'redeem-recovery-grant! product account)
   (unless (valid-time? now) (error 'redeem-recovery-grant! "invalid trusted time"))
+  (when (and operation-id (not (valid-operation-id? operation-id)))
+    (error 'redeem-recovery-grant! "invalid operation identifier"))
   (and (string? token)
        (regexp-match? #px"^rec_[0-9a-f]{64}$" token)
        (call-with-transaction conn
          (lambda ()
            (query-exec conn
-             "UPDATE commerce_recovery_grant_v1 SET redeemed_at = ?
+             "UPDATE commerce_recovery_grant_v1 SET redeemed_at = ?, operation_id = ?
               WHERE digest = ? AND product_id = ? AND account_id = ?
                 AND redeemed_at IS NULL AND expires_at > ?
                 AND EXISTS (
@@ -158,6 +165,39 @@
                   WHERE b.product_id = commerce_recovery_grant_v1.product_id
                     AND b.account_id = commerce_recovery_grant_v1.account_id
                     AND b.customer_id = commerce_recovery_grant_v1.customer_id)"
-             now (grant-digest token) product account now)
+             now (or operation-id (string-append "op_" (substring (fresh-customer-id) 4)))
+             (grant-digest token) product account now)
            (= (query-value conn "SELECT changes()") 1))
          #:option 'immediate)))
+
+;; Operation IDs are non-secret correlation identifiers, NOT authorization.
+;; Only an authenticated and product-scoped service may call these functions.
+(define (valid-operation-id? value)
+  (and (string? value) (regexp-match? #px"^op_[0-9a-f]{64}$" value)))
+
+(define (recovery-operation-status conn product account operation-id)
+  (check-product-account 'recovery-operation-status product account)
+  (unless (valid-operation-id? operation-id)
+    (error 'recovery-operation-status "invalid operation identifier"))
+  (define row
+    (query-maybe-row conn
+      "SELECT completed_at FROM commerce_recovery_grant_v1
+       WHERE operation_id = ? AND product_id = ? AND account_id = ?
+         AND redeemed_at IS NOT NULL"
+      operation-id product account))
+  (and row (if (sql-null? (vector-ref row 0)) 'pending 'completed)))
+
+(define (complete-recovery-operation! conn product account operation-id now)
+  (check-product-account 'complete-recovery-operation! product account)
+  (unless (and (valid-operation-id? operation-id) (valid-time? now))
+    (error 'complete-recovery-operation! "invalid operation identifier or trusted time"))
+  (call-with-transaction conn
+    (lambda ()
+      (query-exec conn
+        "UPDATE commerce_recovery_grant_v1 SET completed_at = ?
+         WHERE operation_id = ? AND product_id = ? AND account_id = ?
+           AND redeemed_at IS NOT NULL AND redeemed_at <= ?
+           AND completed_at IS NULL"
+        now operation-id product account now)
+      (eq? 'completed (recovery-operation-status conn product account operation-id)))
+    #:option 'immediate))
