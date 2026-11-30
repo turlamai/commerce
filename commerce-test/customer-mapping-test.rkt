@@ -78,6 +78,7 @@
         (storage-close storage)
         ;; Reconstruct the preceding schema without customer data.
         (define sql (sqlite3-connect #:database live #:mode 'read/write))
+        (query-exec sql "DROP TABLE commerce_customer_product_account_v1")
         (query-exec sql "DROP TABLE commerce_customer_identity_v1")
         (query-exec sql "PRAGMA user_version = 9")
         (disconnect sql)
@@ -97,3 +98,26 @@
         (set! storage (open-sqlite-commerce-storage backup #:read-only? #t))
         (storage-close storage))
       (lambda () (delete-directory/files dir)))))
+
+(module+ test
+  (test-case "product account ownership cannot be transferred by retry"
+    (define conn (sqlite3-connect #:database 'memory))
+    (dynamic-wind
+      void
+      (lambda ()
+        (query-exec conn "PRAGMA foreign_keys = ON")
+        (initialize-customer-mapping! conn)
+        (define alice (resolve-customer-id! conn "https://id.example" "alice"))
+        (define bob (resolve-customer-id! conn "https://id.example" "bob"))
+        (define absent (string-append "cus_" (make-string 64 #\0)))
+        (check-false (bind-product-account! conn absent "publy" "unknown"))
+        (check-false (product-account-owner conn "publy" "unknown"))
+        (check-true (bind-product-account! conn alice "publy" "legacy-account"))
+        (check-true (bind-product-account! conn alice "publy" "legacy-account"))
+        (check-false (bind-product-account! conn bob "publy" "legacy-account"))
+        (check-equal? (product-account-owner conn "publy" "legacy-account") alice)
+        (check-true (bind-product-account! conn bob "another-product" "legacy-account"))
+        (check-equal? (customer-product-accounts conn alice "publy") '("legacy-account"))
+        (check-equal? (customer-product-accounts conn bob "publy") '())
+        (check-equal? (customer-product-accounts conn bob "another-product") '("legacy-account")))
+      (lambda () (disconnect conn)))))
