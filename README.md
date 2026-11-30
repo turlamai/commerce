@@ -205,7 +205,7 @@ It never returns a client paid flag or authorizes features; the product owns
 identity, import confirmation and customer recovery.
 
 The read-only operator check `raco commerce doctor <database>` opens an
-existing schema-v8 service database through SQLite in **read-only mode**,
+existing schema-v10 service database through SQLite in **read-only mode**,
 prints a redacted JSON readiness snapshot, and exits nonzero on warnings or
 an incompatible database. It never bootstraps, migrates or repairs storage;
 perform any necessary migration through the reviewed service runbook.
@@ -264,7 +264,7 @@ Implemented now:
 - a provider adapter contract and mock walkthrough;
 - a durable SQLite raw-event journal with digest verification, exact replay,
   conflicting-replay rejection, and database-enforced immutable rows;
-- SQLite schema v9 with versioned migrations from v1-v8, deterministic journal
+- SQLite schema v10 with versioned migrations from v1-v9, deterministic journal
   projection, atomic order plus issuance-outbox writes, and append-only,
   contiguous entitlement-lineage evidence;
 - exact-byte Pancake RSA-SHA256 verification with explicit environment keys,
@@ -310,7 +310,7 @@ Implemented now:
   acknowledge with total status mapping; the portal fulfills one-time
   claims over HTTP (404/409/410 for unknown, reused, and expired
   tokens);
-- operator audit on schema v9 (append-only action/operator/reason
+- operator audit on schema v10 (append-only action/operator/reason
   evidence) and bounded claim reissue for the same credential with
   audited fresh tokens;
 - bounded provider reconciliation: signed order-fact reads compared
