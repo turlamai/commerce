@@ -1,5 +1,6 @@
 #lang racket/base
-(require rackunit db racket/file commerce/private/customer-mapping)
+(require rackunit db racket/file commerce/private/customer-mapping
+         commerce/storage commerce/storage/sqlite commerce/backup)
 (module+ test
   (define file (make-temporary-file "commerce-customer-~a.sqlite"))
   (define conn #f)
@@ -64,3 +65,35 @@
       (when (and second (connected? second)) (disconnect second))
       (when (and first (connected? first)) (disconnect first))
       (delete-file race-file))))
+
+(module+ test
+  (test-case "v9 migration and backup preserve stable customer identity"
+    (define dir (make-temporary-file "commerce-customer-migration-~a" 'directory))
+    (define live (build-path dir "live.sqlite"))
+    (define backup (build-path dir "backup.sqlite"))
+    (dynamic-wind
+      void
+      (lambda ()
+        (define storage (open-sqlite-commerce-storage live))
+        (storage-close storage)
+        ;; Reconstruct the preceding schema without customer data.
+        (define sql (sqlite3-connect #:database live #:mode 'read/write))
+        (query-exec sql "DROP TABLE commerce_customer_identity_v1")
+        (query-exec sql "PRAGMA user_version = 9")
+        (disconnect sql)
+        (check-exn exn:fail? (lambda ()
+          (open-sqlite-commerce-storage live #:read-only? #t)))
+        (set! storage (open-sqlite-commerce-storage live))
+        (storage-close storage)
+        (set! sql (sqlite3-connect #:database live #:mode 'read/write))
+        (check-equal? (query-value sql "PRAGMA user_version") 10)
+        (define id (resolve-customer-id! sql "https://id.example" "existing"))
+        (disconnect sql)
+        (snapshot-commerce-database! live backup)
+        (set! sql (sqlite3-connect #:database backup #:mode 'read-only))
+        (check-equal? (lookup-customer-id sql "https://id.example" "existing") id)
+        (check-false (lookup-customer-id sql "https://other.example" "existing"))
+        (disconnect sql)
+        (set! storage (open-sqlite-commerce-storage backup #:read-only? #t))
+        (storage-close storage))
+      (lambda () (delete-directory/files dir)))))
