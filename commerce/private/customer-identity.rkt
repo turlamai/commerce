@@ -8,6 +8,7 @@
          customer-session?
          customer-session-id
          customer-session-authenticated-at
+         customer-session-active?
          customer-session-recent?)
 (require "customer-mapping.rkt")
 
@@ -59,3 +60,8 @@
        (<= (customer-session-authenticated-at session) now)
        (< now (customer-session-expires-at session))
        (<= (- now (customer-session-authenticated-at session)) max-age)))
+
+(define (customer-session-active? session now)
+  (and (customer-session? session) (timestamp? now)
+       (<= (customer-session-authenticated-at session) now)
+       (< now (customer-session-expires-at session))))
