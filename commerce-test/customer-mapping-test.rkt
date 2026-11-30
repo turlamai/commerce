@@ -204,3 +204,29 @@
         (check-eq? (recover-redemption-status conn "publy" "account-a" first op) 'completed)
         (check-true (redeem-recovery-grant! conn "publy" "account-a" second 104 #:operation-id other-op)))
       (lambda () (disconnect conn)))))
+
+(module+ test
+  (test-case "independent recovery operations cannot overlap for one account"
+    (define conn (sqlite3-connect #:database 'memory))
+    (dynamic-wind
+      void
+      (lambda ()
+        (initialize-customer-mapping! conn)
+        (define alice (resolve-customer-id! conn "https://id.example" "alice"))
+        (check-true (bind-product-account! conn alice "publy" "account-a"))
+        (check-true (bind-product-account! conn alice "publy" "account-b"))
+        (define first (issue-recovery-grant! conn alice "publy" "account-a" 100))
+        (define second (issue-recovery-grant! conn alice "publy" "account-a" 100))
+        (define unrelated (issue-recovery-grant! conn alice "publy" "account-b" 100))
+        (define op-a (string-append "op_" (make-string 64 #\a)))
+        (define op-b (string-append "op_" (make-string 64 #\b)))
+        (define op-c (string-append "op_" (make-string 64 #\c)))
+        (check-true (redeem-recovery-grant! conn "publy" "account-a" first 101 #:operation-id op-a))
+        (check-false (redeem-recovery-grant! conn "publy" "account-a" second 102 #:operation-id op-b))
+        (check-false (recovery-operation-status conn "publy" "account-a" op-b))
+        (check-true (redeem-recovery-grant! conn "publy" "account-b" unrelated 102 #:operation-id op-c))
+        (check-eq? (recover-redemption-status conn "publy" "account-a" first op-a) 'pending)
+        (check-true (complete-recovery-operation! conn "publy" "account-a" op-a 103))
+        (check-true (redeem-recovery-grant! conn "publy" "account-a" second 104 #:operation-id op-b))
+        (check-eq? (recovery-operation-status conn "publy" "account-b" op-c) 'pending))
+      (lambda () (disconnect conn)))))
