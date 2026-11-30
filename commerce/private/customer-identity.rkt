@@ -9,8 +9,12 @@
          customer-session-id
          customer-session-authenticated-at
          customer-session-active?
+         persist-customer-session!
+         lookup-web-session
+         revoke-web-session!
+         web-session-csrf-valid?
          customer-session-recent?)
-(require "customer-mapping.rkt")
+(require db racket/random openssl/sha1 "customer-mapping.rkt")
 
 (struct identity-adapter (issuer audience verify clock) )
 (struct customer-session (id authenticated-at expires-at))
@@ -65,3 +69,70 @@
   (and (customer-session? session) (timestamp? now)
        (<= (customer-session-authenticated-at session) now)
        (< now (customer-session-expires-at session))))
+
+;; Opaque browser tokens: persist only digests. Absolute expiration is
+;; bounded by both the verified identity expiration and eight hours.
+;; Callers must set a Secure, HttpOnly, SameSite cookie and check Origin.
+(define (random-token prefix)
+  (define alphabet "0123456789abcdef")
+  (string-append prefix
+    (list->string
+      (for*/list ([b (in-bytes (crypto-random-bytes 32))]
+                  [n (in-list (list (quotient b 16) (remainder b 16)))])
+        (string-ref alphabet n)))))
+(define (token-digest token)
+  (sha256-bytes (open-input-bytes (string->bytes/utf-8 token))))
+(define (session-token? token)
+  (and (string? token) (regexp-match? #px"^ses_[0-9a-f]{64}$" token)))
+(define (csrf-token? token)
+  (and (string? token) (regexp-match? #px"^csrf_[0-9a-f]{64}$" token)))
+
+(define (persist-customer-session! conn session now)
+  (unless (and (customer-session-active? session now)
+               (<= now (- 9223372036854775807 28800)))
+    (error 'persist-customer-session! "inactive customer context"))
+  (define token (random-token "ses_"))
+  (define csrf (random-token "csrf_"))
+  (query-exec conn
+    "INSERT INTO commerce_customer_web_session_v1
+       (digest, csrf_digest, customer_id, authenticated_at, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)"
+    (token-digest token) (token-digest csrf)
+    (customer-session-id session) (customer-session-authenticated-at session)
+    now (min (+ now 28800) (customer-session-expires-at session)))
+  (values token csrf))
+
+(define (lookup-web-session conn token now)
+  (and (session-token? token) (timestamp? now)
+       (let ([row (query-maybe-row conn
+                    "SELECT customer_id, authenticated_at, expires_at
+                     FROM commerce_customer_web_session_v1
+                     WHERE digest = ? AND revoked_at IS NULL
+                       AND created_at <= ? AND expires_at > ?"
+                    (token-digest token) now now)])
+         (and row (customer-session (vector-ref row 0)
+                                    (vector-ref row 1) (vector-ref row 2))))))
+
+(define (web-session-csrf-valid? conn token csrf now)
+  (and (session-token? token) (csrf-token? csrf) (timestamp? now)
+       (let ([stored (query-maybe-value conn
+                       "SELECT csrf_digest FROM commerce_customer_web_session_v1
+                        WHERE digest = ? AND revoked_at IS NULL
+                          AND created_at <= ? AND expires_at > ?"
+                       (token-digest token) now now)])
+         (and (bytes? stored) (= (bytes-length stored) 32)
+              (zero? (for/fold ([difference 0])
+                               ([a (in-bytes stored)]
+                                [b (in-bytes (token-digest csrf))])
+                       (bitwise-ior difference (bitwise-xor a b))))))))
+
+(define (revoke-web-session! conn token now)
+  (and (session-token? token) (timestamp? now)
+       (call-with-transaction conn
+         (lambda ()
+           (query-exec conn
+             "UPDATE commerce_customer_web_session_v1 SET revoked_at = ?
+              WHERE digest = ? AND revoked_at IS NULL AND created_at <= ?"
+             now (token-digest token) now)
+           (= (query-value conn "SELECT changes()") 1))
+         #:option 'immediate)))
