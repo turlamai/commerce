@@ -12,6 +12,7 @@
          customer-product-accounts
          issue-recovery-grant!
          redeem-recovery-grant!
+         recover-redemption-status
          recovery-operation-status
          complete-recovery-operation!)
 
@@ -152,6 +153,8 @@
   (unless (valid-time? now) (error 'redeem-recovery-grant! "invalid trusted time"))
   (when (and operation-id (not (valid-operation-id? operation-id)))
     (error 'redeem-recovery-grant! "invalid operation identifier"))
+  (define actual-operation-id
+    (or operation-id (string-append "op_" (substring (fresh-customer-id) 4))))
   (and (string? token)
        (regexp-match? #px"^rec_[0-9a-f]{64}$" token)
        (call-with-transaction conn
@@ -160,13 +163,15 @@
              "UPDATE commerce_recovery_grant_v1 SET redeemed_at = ?, operation_id = ?
               WHERE digest = ? AND product_id = ? AND account_id = ?
                 AND redeemed_at IS NULL AND expires_at > ?
+                AND NOT EXISTS (SELECT 1 FROM commerce_recovery_grant_v1 AS other
+                  WHERE other.operation_id = ?)
                 AND EXISTS (
                   SELECT 1 FROM commerce_customer_product_account_v1 AS b
                   WHERE b.product_id = commerce_recovery_grant_v1.product_id
                     AND b.account_id = commerce_recovery_grant_v1.account_id
                     AND b.customer_id = commerce_recovery_grant_v1.customer_id)"
-             now (or operation-id (string-append "op_" (substring (fresh-customer-id) 4)))
-             (grant-digest token) product account now)
+             now actual-operation-id
+             (grant-digest token) product account now actual-operation-id)
            (= (query-value conn "SELECT changes()") 1))
          #:option 'immediate)))
 
@@ -201,3 +206,25 @@
         now operation-id product account now)
       (eq? 'completed (recovery-operation-status conn product account operation-id)))
     #:option 'immediate))
+
+;; Reconcile an ambiguous redemption response using the exact original
+;; grant and caller-persisted operation ID. Never authorize a new rotation
+;; from this lookup: the product must resume the same durable operation.
+;; The authenticated service adapter must enforce product/account scope.
+(define (recover-redemption-status conn product account token operation-id)
+  (check-product-account 'recover-redemption-status product account)
+  (unless (valid-operation-id? operation-id)
+    (error 'recover-redemption-status "invalid operation identifier"))
+  (and (string? token)
+       (regexp-match? #px"^rec_[0-9a-f]{64}$" token)
+       (let ([row (query-maybe-row conn
+                    "SELECT g.completed_at
+                     FROM commerce_recovery_grant_v1 AS g
+                     JOIN commerce_customer_product_account_v1 AS b
+                       ON b.product_id = g.product_id AND b.account_id = g.account_id
+                      AND b.customer_id = g.customer_id
+                     WHERE g.digest = ? AND g.operation_id = ?
+                       AND g.product_id = ? AND g.account_id = ?
+                       AND g.redeemed_at IS NOT NULL"
+                    (grant-digest token) operation-id product account)])
+         (and row (if (sql-null? (vector-ref row 0)) 'pending 'completed)))))
