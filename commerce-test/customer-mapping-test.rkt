@@ -178,3 +178,29 @@
       (lambda ()
         (when (and conn (connected? conn)) (disconnect conn))
         (delete-directory/files dir)))))
+
+(module+ test
+  (test-case "ambiguous redemption reconciles only the original grant and operation"
+    (define conn (sqlite3-connect #:database 'memory))
+    (dynamic-wind
+      void
+      (lambda ()
+        (initialize-customer-mapping! conn)
+        (define alice (resolve-customer-id! conn "https://id.example" "alice"))
+        (check-true (bind-product-account! conn alice "publy" "account-a"))
+        (define first (issue-recovery-grant! conn alice "publy" "account-a" 100))
+        (define second (issue-recovery-grant! conn alice "publy" "account-a" 100))
+        (define op (string-append "op_" (make-string 64 #\a)))
+        (define other-op (string-append "op_" (make-string 64 #\b)))
+        (check-false (recover-redemption-status conn "publy" "account-a" first op))
+        (check-true (redeem-recovery-grant! conn "publy" "account-a" first 101 #:operation-id op))
+        (check-eq? (recover-redemption-status conn "publy" "account-a" first op) 'pending)
+        (check-false (recover-redemption-status conn "publy" "account-a" second op))
+        (check-false (recover-redemption-status conn "publy" "account-a" first other-op))
+        (check-false (recover-redemption-status conn "other" "account-a" first op))
+        (check-false (recover-redemption-status conn "publy" "account-b" first op))
+        (check-false (redeem-recovery-grant! conn "publy" "account-a" second 102 #:operation-id op))
+        (check-true (complete-recovery-operation! conn "publy" "account-a" op 103))
+        (check-eq? (recover-redemption-status conn "publy" "account-a" first op) 'completed)
+        (check-true (redeem-recovery-grant! conn "publy" "account-a" second 104 #:operation-id other-op)))
+      (lambda () (disconnect conn)))))
