@@ -10,7 +10,7 @@
           (header #"Referrer-Policy" #"no-referrer")
           (header #"X-Content-Type-Options" #"nosniff"))
     (list
-     #<<HTML
+     (string->bytes/utf-8 #<<HTML
 <!doctype html>
 <html lang="en">
 <head>
@@ -38,4 +38,4 @@
 </body>
 </html>
 HTML
-)))
+))))
