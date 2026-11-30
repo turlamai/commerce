@@ -28,7 +28,8 @@
          #:origin origin #:expected-origin expected-origin #:now now)
   (define action
     (and (equal? method "POST")
-         (cond [(equal? path "/v1/customer/accounts") 'accounts]
+         (cond [(equal? path "/v1/customer/session") 'session]
+               [(equal? path "/v1/customer/accounts") 'accounts]
                [(equal? path "/v1/customer/recovery") 'recovery]
                [(equal? path "/v1/customer/logout") 'logout]
                [else #f])))
@@ -42,6 +43,12 @@
        (define session (lookup-web-session conn token now))
        (cond
          [(not session) (deny 401 "login-required")]
+         [(eq? action 'session)
+          (if (parse-input raw '())
+              (let ([proof (refresh-web-session-csrf! conn token now)])
+                (if proof (reply 200 (hasheq 'csrf_token proof))
+                    (deny 401 "login-required")))
+              (deny 400 "invalid-request"))]
          [(not (web-session-csrf-valid? conn token csrf now))
           (deny 403 "csrf-denied")]
          [else
