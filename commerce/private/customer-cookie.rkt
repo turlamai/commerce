@@ -2,7 +2,7 @@
 ;; Browser cookie boundary. The HTTP adapter must preserve all Cookie header
 ;; instances rather than choosing the first one. Never log cookie values.
 (provide customer-session-cookie clear-customer-session-cookie
-         extract-customer-session-cookie)
+         extract-customer-session-cookie extract-unique-cookie)
 (require racket/string)
 
 (define cookie-name "__Host-commerce-session")
@@ -19,7 +19,7 @@
   (string-append cookie-name
                  "=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0"))
 
-(define (extract-customer-session-cookie headers)
+(define (extract-unique-cookie headers name valid?)
   (and (list? headers)
        (andmap string? headers)
        (<= (length headers) 8)
@@ -29,8 +29,11 @@
                           [part (in-list (string-split header ";"))]
                           #:do [(define entry (string-trim part))
                                 (define pair (regexp-match #px"^([^=]+)=(.*)$" entry))]
-                          #:when (and pair (equal? (string-trim (cadr pair)) cookie-name)))
+                          #:when (and pair (equal? (string-trim (cadr pair)) name)))
                 (caddr pair))])
          (and (= (length matches) 1)
-              (session-token? (car matches))
+              (valid? (car matches))
               (car matches)))))
+
+(define (extract-customer-session-cookie headers)
+  (extract-unique-cookie headers cookie-name session-token?))

@@ -6,6 +6,11 @@ All notable changes to Commerce are documented here. The format is based on
 
 ## Unreleased
 
+- Add an opt-in customer portal OIDC edge with browser-bound one-use state,
+  PKCE S256, JWKS-backed ID-token verification, local logout and explicit
+  reauthentication. Include an isolated Casdoor SQLite service and encrypted
+  online backup and restore tooling.
+
 ## [0.1.4] - 2026-11-28
 
 - Align family integration documentation with the implemented provider-specific NowPay Direct authorization path; the generic hosted entitlement read remains a proposal.

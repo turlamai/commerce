@@ -35,6 +35,8 @@ Pancake、ZPAY、应用商店与未来渠道负责资金流转；Permit 负责�
 
 [使用选择、成熟度、升级与支持](docs/USING.zh-CN.md) · [English](docs/USING.md)
 
+[客户中心与 OIDC 部署](docs/customer-oidc.zh-CN.md)
+
 预付一次性付款的 Permit 签发可选择 `#:use-duration-months`：每笔订单从已认证
 付款时间按 UTC 日历月计算有效期。签发端逐笔复验签名证据并原子记录覆盖范围，
 再次购买及全额退款按订单核算，退旧订单不撤销后续已付月份。这不等于已部署

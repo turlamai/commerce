@@ -1,0 +1,17 @@
+[Unit]
+Description=Encrypted online backup of the Commerce Casdoor SQLite database
+ConditionPathExists=/var/lib/commerce-casdoor-staging/casdoor.db
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/libexec/commerce-casdoor-sqlite-backup backup /var/lib/commerce-casdoor-staging/casdoor.db /opt/backups/commerce-casdoor-staging /etc/commerce-casdoor-staging/backup-key
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/commerce-casdoor-staging /opt/backups/commerce-casdoor-staging
+NoNewPrivileges=yes
+IPAddressDeny=any
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=120

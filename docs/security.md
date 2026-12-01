@@ -72,6 +72,17 @@ subscription policy, and issuer/subject/entitlement lineage mismatch before a
 signer is involved. The returned bytes are the only bytes a future signer may
 consume; rebuilding their JSON would violate Permit's exact-byte boundary.
 
+## Customer identity
+
+The opt-in [OIDC portal](customer-oidc.md) puts provider verification behind a
+private process boundary. Only the helper's authenticated issuer and opaque
+subject can select a customer. A callback needs the browser cookie and an
+unexpired transaction. Commerce consumes the transaction atomically before
+exchanging the code. Verified authentication time gates sensitive actions.
+Operator configuration fixes provider and redirect origins. Query strings,
+login state, cookies, ID tokens and product credentials are excluded from
+ordinary logs.
+
 ## Key custody
 
 No production private key or provider secret is committed, bundled, printed, or

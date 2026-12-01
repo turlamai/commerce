@@ -2,15 +2,16 @@
 ;; Same-origin customer portal shell. No inline script, third-party assets,
 ;; remote account identifiers, or credentials are embedded in this page.
 (provide customer-portal-page)
-(require web-server/http)
-(define (customer-portal-page)
+(require racket/string web-server/http)
+(define (customer-portal-page #:reauthentication? [reauthentication? #f])
   (response/full 200 #"OK" (current-seconds) #"text/html; charset=utf-8"
     (list (header #"Cache-Control" #"no-store")
           (header #"Content-Security-Policy" #"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
           (header #"Referrer-Policy" #"no-referrer")
           (header #"X-Content-Type-Options" #"nosniff"))
     (list
-     (string->bytes/utf-8 #<<HTML
+     (string->bytes/utf-8
+      (string-replace #<<HTML
 <!doctype html>
 <html lang="en">
 <head>
@@ -37,7 +38,7 @@
 <input id="legacy-key" type="password" required maxlength="512" autocomplete="off" spellcheck="false">
 <button id="bind" type="submit">Link account</button>
 </form>
-<p>Account recovery requires recent authentication.</p>
+<p>Account recovery requires recent authentication.<!--reauthenticate--></p>
 <button id="logout" type="button">Sign out</button>
 </section>
 <p id="status" role="status" aria-live="polite"></p>
@@ -45,4 +46,7 @@
 </body>
 </html>
 HTML
-))))
+                      "<!--reauthenticate-->"
+                      (if reauthentication?
+                          " <a href=\"/customer/reauthenticate\">Sign in again</a>."
+                          ""))))))

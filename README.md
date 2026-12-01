@@ -37,6 +37,8 @@ Use Commerce only when a product needs durable payment-to-rights orchestration. 
 
 [Fit, maturity, upgrades and support](docs/USING.md) · [简体中文](docs/USING.zh-CN.md)
 
+[Customer portal and OIDC deployment](docs/customer-oidc.md)
+
 Prepaid one-time Permit grants can opt into `#:use-duration-months`: each
 order's expiry is anchored to authenticated payment time in UTC calendar
 months. The issuer reconciles repeat purchases and full refunds per order,

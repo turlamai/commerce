@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+usage() {
+  echo "usage: sqlite-backup backup SOURCE BACKUP_DIR KEY_FILE | restore BACKUP NEW_DATABASE KEY_FILE" >&2
+  exit 2
+}
+
+check_database() {
+  python3 - "$@" <<'PY'
+import pathlib
+import sqlite3
+import sys
+from contextlib import closing
+
+source = pathlib.Path(sys.argv[1]).resolve()
+with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=10)) as db:
+    if len(sys.argv) == 3:
+        with closing(sqlite3.connect(sys.argv[2])) as copy:
+            db.backup(copy, pages=256, sleep=0.1)
+            if copy.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                raise SystemExit("SQLite backup validation failed")
+    elif db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise SystemExit("SQLite restore validation failed")
+    if db.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('application','user','cert')").fetchone() != (3,):
+        raise SystemExit("Casdoor database tables are missing")
+PY
+}
+
+[[ $# == 4 ]] || usage
+operation=$1
+source_path=$2
+destination=$3
+key_file=$4
+[[ -f "$source_path" && -s "$key_file" ]] || usage
+
+case "$operation" in
+  backup)
+    [[ -d "$destination" ]] || usage
+    parent_dir=$destination
+    ;;
+  restore)
+    [[ ! -e "$destination" && ! -L "$destination" ]] || usage
+    parent_dir=$(dirname -- "$destination")
+    ;;
+  *) usage ;;
+esac
+
+scratch_dir=$(mktemp -d -- "$parent_dir/.casdoor-backup.XXXXXXXX")
+trap 'rm -rf -- "$scratch_dir"' EXIT
+mkdir -m 0700 -- "$scratch_dir/gnupg"
+gpg_command=(gpg --batch --no-tty --no-options --homedir "$scratch_dir/gnupg"
+            --pinentry-mode loopback --passphrase-file "$key_file")
+case "$operation" in
+  backup)
+    check_database "$source_path" "$scratch_dir/casdoor.db"
+    "${gpg_command[@]}" --cipher-algo AES256 --symmetric --output "$scratch_dir/casdoor.db.gpg" -- "$scratch_dir/casdoor.db"
+    completed="$destination/casdoor-$(date -u +%Y%m%dT%H%M%S%N).db.gpg"
+    ln -T -- "$scratch_dir/casdoor.db.gpg" "$completed"
+    echo "$completed"
+    ;;
+  restore)
+    "${gpg_command[@]}" --decrypt --output "$scratch_dir/casdoor.db" -- "$source_path"
+    check_database "$scratch_dir/casdoor.db"
+    ln -T -- "$scratch_dir/casdoor.db" "$destination"
+    ;;
+esac

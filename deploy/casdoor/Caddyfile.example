@@ -1,0 +1,7 @@
+identity.example {
+	reverse_proxy 127.0.0.1:18750
+}
+
+customer.example {
+	reverse_proxy 127.0.0.1:18752
+}

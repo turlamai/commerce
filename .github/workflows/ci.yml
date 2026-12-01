@@ -16,6 +16,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  oidc-client:
+    timeout-minutes: 8
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/oidc-client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: deploy/oidc-client/go.mod
+          cache-dependency-path: deploy/oidc-client/go.sum
+      - run: go test -race ./...
+      - run: CGO_ENABLED=0 go build -trimpath ./...
+
   test:
     timeout-minutes: 20
     strategy:

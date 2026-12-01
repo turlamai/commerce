@@ -16,10 +16,13 @@
 (define (make-customer-portal-servlet
          #:with-connection with-connection #:origin origin
          #:login login #:callback callback
+         #:reauthenticate [reauthenticate #f]
          #:recovery-service [recovery-service #f]
          #:verify-product [verify-product #f] #:clock [clock current-seconds])
   (unless (and (procedure? login) (procedure-arity-includes? login 1)
-               (procedure? callback) (procedure-arity-includes? callback 1))
+               (procedure? callback) (procedure-arity-includes? callback 1)
+               (or (not reauthenticate)
+                   (and (procedure? reauthenticate) (procedure-arity-includes? reauthenticate 1))))
     (error 'make-customer-portal-servlet "trusted login handlers required"))
   (unless (or (not recovery-service)
               (and (procedure? recovery-service) (procedure-arity-includes? recovery-service 1)))
@@ -32,13 +35,15 @@
     (define method (request-method request))
     (cond
       [(and (equal? method #"GET") (equal? target "/customer"))
-       (customer-portal-page)]
+       (customer-portal-page #:reauthentication? (and reauthenticate #t))]
       [(and (equal? method #"GET") (equal? target "/customer/assets/portal.css"))
        (customer-portal-css)]
       [(and (equal? method #"GET") (equal? target "/customer/assets/portal.js"))
        (customer-portal-js)]
       [(and (equal? method #"GET") (equal? target "/customer/login"))
        (login request)]
+      [(and reauthenticate (equal? method #"GET") (equal? target "/customer/reauthenticate"))
+       (reauthenticate request)]
       [(and (equal? method #"GET")
             (not (url-host uri)) (not (url-scheme uri))
             (not (url-fragment uri))

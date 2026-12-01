@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily encrypted Commerce Casdoor SQLite backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=15m
+Persistent=yes
+
+[Install]
+WantedBy=timers.target
