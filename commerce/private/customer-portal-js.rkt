@@ -14,6 +14,8 @@ let busy = false;
 const status = message => { byId("status").textContent = message; };
 function signedOut() {
   csrf = null;
+  byId("legacy-key").value = "";
+  byId("binding").hidden = true;
   byId("accounts").replaceChildren();
   byId("signed-in").hidden = true;
   byId("signed-out").hidden = false;
@@ -25,15 +27,19 @@ async function api(action, body) {
     body: JSON.stringify(body)
   });
   if (response.status === 401) { signedOut(); throw new Error("Please sign in again."); }
-  if (!response.ok) throw new Error("Request could not be completed.");
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    if (result?.error === "reauthentication-required") throw new Error("Sign in again before linking or recovering an account.");
+    throw new Error("Request could not be completed.");
+  }
   return response.json();
 }
 async function run(task) {
   if (busy) return;
   busy = true;
-  byId("load").disabled = byId("logout").disabled = true;
+  byId("bind").disabled = byId("load").disabled = byId("logout").disabled = true;
   try { await task(); } catch (error) { status(error instanceof Error ? error.message : "Request failed."); }
-  finally { busy = false; byId("load").disabled = byId("logout").disabled = false; }
+  finally { busy = false; byId("bind").disabled = byId("load").disabled = byId("logout").disabled = false; }
 }
 async function loadAccounts() {
   const result = await api("accounts", {product_id: byId("product").value});
@@ -48,6 +54,18 @@ async function loadAccounts() {
   }
   status(result.accounts.length ? "Accounts loaded." : "No linked accounts.");
 }
+byId("binding").addEventListener("submit", event => {
+  event.preventDefault();
+  if (busy || !csrf || byId("binding").hidden) return;
+  const credential = byId("legacy-key").value;
+  byId("legacy-key").value = "";
+  run(async () => {
+    const result = await api("bind", {product_id: "publy", credential});
+    if (result.status !== "bound") throw new Error("Account could not be linked.");
+    await loadAccounts();
+    status("Account linked.");
+  });
+});
 byId("load").addEventListener("click", () => run(loadAccounts));
 byId("logout").addEventListener("click", () => run(async () => {
   await api("logout", {});
@@ -70,6 +88,7 @@ run(async () => {
   csrf = session.csrf_token;
   byId("signed-out").hidden = true;
   byId("signed-in").hidden = false;
+  byId("binding").hidden = session.binding_enabled !== true;
   await loadAccounts();
 });
 JS
