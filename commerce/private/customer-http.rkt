@@ -48,7 +48,7 @@
          [(eq? action 'session)
           (if (parse-input raw '())
               (let ([proof (refresh-web-session-csrf! conn token now)])
-                (if proof (reply 200 (hasheq 'csrf_token proof))
+                (if proof (reply 200 (hasheq 'csrf_token proof 'binding_enabled (and verify-product #t)))
                     (deny 401 "login-required")))
               (deny 400 "invalid-request"))]
          [(not (web-session-csrf-valid? conn token csrf now))
