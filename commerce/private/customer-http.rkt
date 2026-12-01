@@ -4,7 +4,7 @@
 ;; Never install a permissive CORS policy or trust forwarded Origin headers.
 (provide handle-customer-http)
 (require json racket/list permit/json
-         "customer-identity.rkt" "customer-application.rkt")
+         "customer-identity.rkt" "customer-application.rkt" "customer-binding.rkt")
 
 (define (reply status body)
   (values status
@@ -14,7 +14,7 @@
                 (cons "Referrer-Policy" "no-referrer"))
           (jsexpr->bytes body)))
 (define (deny status code) (reply status (hasheq 'error code)))
-(define (bounded? v) (and (string? v) (<= 1 (string-length v) 256)))
+(define (bounded? v) (and (string? v) (<= 1 (string-length v) 512)))
 (define (parse-input raw fields)
   (with-handlers ([exn:fail? (lambda (_) #f)])
     (and (bytes? raw) (<= (bytes-length raw) 4096)
@@ -25,12 +25,14 @@
 (define (handle-customer-http conn
          #:method method #:path path #:body raw
          #:session-token token #:csrf-token csrf
-         #:origin origin #:expected-origin expected-origin #:now now)
+         #:origin origin #:expected-origin expected-origin #:now now
+         #:verify-product [verify-product #f])
   (define action
     (and (equal? method "POST")
          (cond [(equal? path "/v1/customer/session") 'session]
                [(equal? path "/v1/customer/accounts") 'accounts]
                [(equal? path "/v1/customer/recovery") 'recovery]
+               [(and verify-product (equal? path "/v1/customer/bind")) 'bind]
                [(equal? path "/v1/customer/logout") 'logout]
                [else #f])))
   (cond
@@ -55,10 +57,14 @@
           (define fields (case action
                            [(accounts) '(product_id)]
                            [(recovery) '(account_id product_id)]
+                           [(bind) '(credential product_id)]
                            [else '()]))
           (define input (parse-input raw fields))
           (cond
-            [(not input) (deny 400 "invalid-request")]
+            [(not (and input
+                       (for/and ([(key value) (in-hash input)])
+                         (or (eq? key 'credential) (<= (string-length value) 256)))))
+             (deny 400 "invalid-request")]
             [(eq? action 'logout)
              (revoke-web-session! conn token now)
              (reply 200 (hasheq 'status "logged-out"))]
@@ -69,6 +75,13 @@
                  (deny 401 "login-required"))]
             [(not (customer-session-recent? session now))
              (deny 403 "reauthentication-required")]
+            [(eq? action 'bind)
+             (case (customer-bind-legacy-account! conn session
+                     (hash-ref input 'product_id) (hash-ref input 'credential)
+                     #:verify-product verify-product #:now now)
+               [(bound) (reply 200 (hasheq 'status "bound"))]
+               [(reauthentication-required) (deny 403 "reauthentication-required")]
+               [else (deny 403 "binding-denied")])]
             [else
              (define grant (customer-request-recovery! conn session
                              (hash-ref input 'product_id)
