@@ -30,6 +30,13 @@
 <select id="product"><option value="publy">Publy</option></select>
 <button id="load" type="button">Refresh accounts</button>
 <ul id="accounts"></ul>
+<form id="binding" hidden autocomplete="off">
+<h3>Link an existing Publy account</h3>
+<p>Enter your current Publy API key to prove ownership. Your existing subscription stays unchanged.</p>
+<label for="legacy-key">Current API key</label>
+<input id="legacy-key" type="password" required maxlength="512" autocomplete="off" spellcheck="false">
+<button id="bind" type="submit">Link account</button>
+</form>
 <p>Account recovery requires recent authentication.</p>
 <button id="logout" type="button">Sign out</button>
 </section>
