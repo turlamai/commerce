@@ -16,7 +16,8 @@
 (define (make-customer-portal-servlet
          #:with-connection with-connection #:origin origin
          #:login login #:callback callback
-         #:recovery-service [recovery-service #f] #:clock [clock current-seconds])
+         #:recovery-service [recovery-service #f]
+         #:verify-product [verify-product #f] #:clock [clock current-seconds])
   (unless (and (procedure? login) (procedure-arity-includes? login 1)
                (procedure? callback) (procedure-arity-includes? callback 1))
     (error 'make-customer-portal-servlet "trusted login handlers required"))
@@ -24,7 +25,7 @@
               (and (procedure? recovery-service) (procedure-arity-includes? recovery-service 1)))
     (error 'make-customer-portal-servlet "invalid recovery service handler"))
   (define api (make-customer-api-servlet #:with-connection with-connection
-                                        #:origin origin #:clock clock))
+                                        #:origin origin #:clock clock #:verify-product verify-product))
   (lambda (request)
     (define uri (request-uri request))
     (define target (url->string uri))
@@ -46,6 +47,9 @@
       [(and (equal? method #"POST")
             (member target '("/v1/customer/session" "/v1/customer/accounts"
                              "/v1/customer/recovery" "/v1/customer/logout")))
+       (api request)]
+      [(and verify-product (equal? method #"POST")
+            (equal? target "/v1/customer/bind"))
        (api request)]
       [(and recovery-service (equal? method #"POST")
             (member target '("/v1/recovery/redeem" "/v1/recovery/reconcile"
