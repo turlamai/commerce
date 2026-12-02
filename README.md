@@ -39,6 +39,8 @@ Use Commerce only when a product needs durable payment-to-rights orchestration. 
 
 [Customer portal and OIDC deployment](docs/customer-oidc.md)
 
+[Order notification worker and recovery](docs/runbook.md#order-payment-notifications-and-reconciliation).
+
 Prepaid one-time Permit grants can opt into `#:use-duration-months`: each
 order's expiry is anchored to authenticated payment time in UTC calendar
 months. The issuer reconciles repeat purchases and full refunds per order,
@@ -266,7 +268,7 @@ Implemented now:
 - a provider adapter contract and mock walkthrough;
 - a durable SQLite raw-event journal with digest verification, exact replay,
   conflicting-replay rejection, and database-enforced immutable rows;
-- SQLite schema v10 with versioned migrations from v1-v9, deterministic journal
+- SQLite schema v11 with versioned migrations from v1-v10, deterministic journal
   projection, atomic order plus issuance-outbox writes, and append-only,
   contiguous entitlement-lineage evidence;
 - exact-byte Pancake RSA-SHA256 verification with explicit environment keys,
@@ -312,7 +314,7 @@ Implemented now:
   acknowledge with total status mapping; the portal fulfills one-time
   claims over HTTP (404/409/410 for unknown, reused, and expired
   tokens);
-- operator audit on schema v10 (append-only action/operator/reason
+- operator audit on schema v11 (append-only action/operator/reason
   evidence) and bounded claim reissue for the same credential with
   audited fresh tokens;
 - bounded provider reconciliation: signed order-fact reads compared

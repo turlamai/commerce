@@ -145,7 +145,7 @@
     (set! store (open-sqlite-commerce-storage path))
     (storage-close store)
     (set! sql (sqlite3-connect #:database path #:mode 'read-only))
-    (check-equal? (query-value sql "PRAGMA user_version") 10)
+    (check-equal? (query-value sql "PRAGMA user_version") 11)
     (check-equal? (query-value sql "SELECT raw_payload FROM commerce_event_journal LIMIT 1") original)
     (check-equal? (query-value sql "SELECT COUNT(*) FROM commerce_prepaid_checkpoint") 0)
     (disconnect sql))))

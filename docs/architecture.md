@@ -80,7 +80,11 @@ Webhook acknowledgement means the raw event was durably accepted or an exact
 retry was recognized. It does not wait for credential signing or email/claim
 delivery. A projector later consumes unprojected journal sequences in order;
 its order update, issuance-outbox insertion, and durable processing marker occur
-in one database transaction. Issuance workers consume the outbox idempotently.
+in one database transaction. An eligible one-time payment also creates one
+durable notification in that transaction. Issuance and notifications use
+independent work queues and operation keys.
+[Notification recovery](decisions/0028-order-notification-outbox.md) handles
+ambiguous delivery without changing payment or issuance evidence.
 
 ## Process and module boundaries
 
