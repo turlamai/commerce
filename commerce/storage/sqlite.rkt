@@ -10,9 +10,10 @@
          "../private/journal-model.rkt"
          "../private/model.rkt"
          "../private/projection.rkt"
-         "../private/storage-model.rkt")
+         "../private/storage-model.rkt"
+         "../private/customer-mapping.rkt")
 
-(define schema-version 9)
+(define schema-version 10)
 (define application-id 1129270605) ; ASCII "COMM"
 (define sqlite-max-integer 9223372036854775807)
 
@@ -789,6 +790,7 @@ SQL
         (query-exec connection
                     (format "PRAGMA application_id = ~a" application-id))
         (create-prepaid-schema! connection)
+        (initialize-customer-mapping! connection)
         (query-exec connection
                     (format "PRAGMA user_version = ~a" schema-version)))
       #:option 'immediate)]
@@ -812,6 +814,7 @@ SQL
         (create-checkout-binding-schema! connection)
         (create-audit-schema! connection)
         (create-prepaid-schema! connection)
+        (initialize-customer-mapping! connection)
         (query-exec connection
                     (format "PRAGMA user_version = ~a" schema-version)))
       #:option 'immediate)]
@@ -829,6 +832,7 @@ SQL
         (create-checkout-binding-schema! connection)
         (create-audit-schema! connection)
         (create-prepaid-schema! connection)
+        (initialize-customer-mapping! connection)
         (query-exec connection
                     (format "PRAGMA user_version = ~a" schema-version)))
       #:option 'immediate)]
@@ -846,6 +850,7 @@ SQL
         (create-checkout-binding-schema! connection)
         (create-audit-schema! connection)
         (create-prepaid-schema! connection)
+        (initialize-customer-mapping! connection)
         (query-exec connection
                     (format "PRAGMA user_version = ~a" schema-version)))
       #:option 'immediate)]
@@ -859,6 +864,7 @@ SQL
         (create-checkout-binding-schema! connection)
         (create-audit-schema! connection)
         (create-prepaid-schema! connection)
+        (initialize-customer-mapping! connection)
         (query-exec connection
                     (format "PRAGMA user_version = ~a" schema-version)))
       #:option 'immediate)]
@@ -870,6 +876,7 @@ SQL
          connection
          "ALTER TABLE commerce_event_journal ADD COLUMN signature_evidence BLOB")
         (create-prepaid-schema! connection)
+        (initialize-customer-mapping! connection)
         (query-exec connection
                     (format "PRAGMA user_version = ~a" schema-version)))
       #:option 'immediate)]
@@ -882,6 +889,7 @@ SQL
          "ALTER TABLE commerce_event_journal ADD COLUMN signature_evidence BLOB")
         (create-audit-schema! connection)
         (create-prepaid-schema! connection)
+        (initialize-customer-mapping! connection)
         (query-exec connection
                     (format "PRAGMA user_version = ~a" schema-version)))
       #:option 'immediate)]
@@ -900,6 +908,7 @@ SQL
         (query-exec connection
                     "ALTER TABLE commerce_order_projection ADD COLUMN paid_through INTEGER CHECK (paid_through >= 0)")
         (create-prepaid-schema! connection)
+        (initialize-customer-mapping! connection)
         (query-exec connection
                     (format "PRAGMA user_version = ~a" schema-version)))
       #:option 'immediate)]
@@ -907,7 +916,13 @@ SQL
      (call-with-transaction connection
        (lambda ()
          (create-prepaid-schema! connection)
-         (query-exec connection "PRAGMA user_version = 9")) #:option 'immediate)]
+         (initialize-customer-mapping! connection)
+         (query-exec connection "PRAGMA user_version = 10")) #:option 'immediate)]
+    [(= stored-version 9)
+     (call-with-transaction connection
+       (lambda ()
+         (initialize-customer-mapping! connection)
+         (query-exec connection "PRAGMA user_version = 10")) #:option 'immediate)]
     [(not (= stored-version schema-version))
      (raise-commerce
       'unsupported-schema-version

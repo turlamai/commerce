@@ -1,0 +1,6 @@
+{
+  "issuer": "https://identity.example",
+  "client_id": "replace-with-client-id",
+  "client_secret": "replace-from-private-configuration",
+  "redirect_uri": "https://customer.example/customer/callback"
+}

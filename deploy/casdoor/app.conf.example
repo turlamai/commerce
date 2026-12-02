@@ -1,0 +1,14 @@
+appname = casdoor
+httpaddr = 127.0.0.1
+httpport = 18750
+runmode = prod
+copyrequestbody = true
+driverName = sqlite
+dataSourceName = file:/var/lib/commerce-casdoor-staging/casdoor.db?_pragma=busy_timeout%285000%29
+dbName = casdoor
+origin = http://127.0.0.1:18750
+originFrontend = http://127.0.0.1:18750
+isDemoMode = false
+enableErrorMask = true
+showSql = false
+logConfig = {"adapter":"file","filename":"/var/lib/commerce-casdoor-staging/casdoor.log","maxdays":7,"perm":"0600"}
