@@ -6,6 +6,10 @@ All notable changes to Commerce are documented here. The format is based on
 
 ## Unreleased
 
+- Write one-time payment notifications with order projection in SQLite schema
+  v11. Recover unsent leases, retry definitive non-delivery, and expose
+  ambiguous sends and dead letters for audited operator reconciliation.
+
 - Add an opt-in customer portal OIDC edge with browser-bound one-use state,
   PKCE S256, JWKS-backed ID-token verification, local logout and explicit
   reauthentication. Include an isolated Casdoor SQLite service and encrypted

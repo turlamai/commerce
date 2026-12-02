@@ -11,9 +11,10 @@
          "../private/model.rkt"
          "../private/projection.rkt"
          "../private/storage-model.rkt"
-         "../private/customer-mapping.rkt")
+         "../private/customer-mapping.rkt"
+         "../private/notification-store.rkt")
 
-(define schema-version 10)
+(define schema-version 11)
 (define application-id 1129270605) ; ASCII "COMM"
 (define sqlite-max-integer 9223372036854775807)
 
@@ -771,6 +772,10 @@ SQL
               BEGIN SELECT RAISE(ABORT, 'prepaid checkpoints are immutable'); END"
              (string-downcase operation) operation))))
 
+(define (finish-schema! connection)
+  (initialize-notification-store! connection)
+  (query-exec connection (format "PRAGMA user_version = ~a" schema-version)))
+
 (define (initialize-schema! connection)
   (define stored-application-id
     (query-value connection "PRAGMA application_id"))
@@ -791,8 +796,7 @@ SQL
                     (format "PRAGMA application_id = ~a" application-id))
         (create-prepaid-schema! connection)
         (initialize-customer-mapping! connection)
-        (query-exec connection
-                    (format "PRAGMA user_version = ~a" schema-version)))
+        (finish-schema! connection))
       #:option 'immediate)]
     [(not (= stored-application-id application-id))
      (raise-commerce
@@ -815,8 +819,7 @@ SQL
         (create-audit-schema! connection)
         (create-prepaid-schema! connection)
         (initialize-customer-mapping! connection)
-        (query-exec connection
-                    (format "PRAGMA user_version = ~a" schema-version)))
+        (finish-schema! connection))
       #:option 'immediate)]
     [(= stored-version 2)
      (call-with-transaction
@@ -833,8 +836,7 @@ SQL
         (create-audit-schema! connection)
         (create-prepaid-schema! connection)
         (initialize-customer-mapping! connection)
-        (query-exec connection
-                    (format "PRAGMA user_version = ~a" schema-version)))
+        (finish-schema! connection))
       #:option 'immediate)]
     [(= stored-version 4)
      (call-with-transaction
@@ -851,8 +853,7 @@ SQL
         (create-audit-schema! connection)
         (create-prepaid-schema! connection)
         (initialize-customer-mapping! connection)
-        (query-exec connection
-                    (format "PRAGMA user_version = ~a" schema-version)))
+        (finish-schema! connection))
       #:option 'immediate)]
     [(= stored-version 5)
      (call-with-transaction
@@ -865,8 +866,7 @@ SQL
         (create-audit-schema! connection)
         (create-prepaid-schema! connection)
         (initialize-customer-mapping! connection)
-        (query-exec connection
-                    (format "PRAGMA user_version = ~a" schema-version)))
+        (finish-schema! connection))
       #:option 'immediate)]
     [(= stored-version 7)
      (call-with-transaction
@@ -877,8 +877,7 @@ SQL
          "ALTER TABLE commerce_event_journal ADD COLUMN signature_evidence BLOB")
         (create-prepaid-schema! connection)
         (initialize-customer-mapping! connection)
-        (query-exec connection
-                    (format "PRAGMA user_version = ~a" schema-version)))
+        (finish-schema! connection))
       #:option 'immediate)]
     [(= stored-version 6)
      (call-with-transaction
@@ -890,8 +889,7 @@ SQL
         (create-audit-schema! connection)
         (create-prepaid-schema! connection)
         (initialize-customer-mapping! connection)
-        (query-exec connection
-                    (format "PRAGMA user_version = ~a" schema-version)))
+        (finish-schema! connection))
       #:option 'immediate)]
     [(= stored-version 3)
      (call-with-transaction
@@ -909,20 +907,23 @@ SQL
                     "ALTER TABLE commerce_order_projection ADD COLUMN paid_through INTEGER CHECK (paid_through >= 0)")
         (create-prepaid-schema! connection)
         (initialize-customer-mapping! connection)
-        (query-exec connection
-                    (format "PRAGMA user_version = ~a" schema-version)))
+        (finish-schema! connection))
       #:option 'immediate)]
     [(= stored-version 8)
      (call-with-transaction connection
        (lambda ()
          (create-prepaid-schema! connection)
          (initialize-customer-mapping! connection)
-         (query-exec connection "PRAGMA user_version = 10")) #:option 'immediate)]
+         (finish-schema! connection)) #:option 'immediate)]
     [(= stored-version 9)
      (call-with-transaction connection
        (lambda ()
          (initialize-customer-mapping! connection)
-         (query-exec connection "PRAGMA user_version = 10")) #:option 'immediate)]
+         (finish-schema! connection)) #:option 'immediate)]
+    [(= stored-version 10)
+     (call-with-transaction connection
+       (lambda () (finish-schema! connection))
+       #:option 'immediate)]
     [(not (= stored-version schema-version))
      (raise-commerce
       'unsupported-schema-version
@@ -987,6 +988,37 @@ SQL
    processed-at processed-at processed-at)
   (lookup-outbox connection (rights-intent-idempotency-key intent)))
 
+(define (connect-commerce-sqlite database mode)
+  (sqlite3-connect #:database database #:mode mode
+                   #:busy-retry-delay 0.05 #:busy-retry-limit 40))
+
+(define (require-current-schema! connection)
+  (define stored-application-id (query-value connection "PRAGMA application_id"))
+  (unless (= stored-application-id application-id)
+    (raise-commerce 'database-identity-conflict
+                    "SQLite database does not belong to Commerce"
+                    (hash 'application-id stored-application-id)))
+  (define stored-version (query-value connection "PRAGMA user_version"))
+  (unless (= stored-version schema-version)
+    (raise-commerce 'database-schema-unsupported
+                    "Commerce database requires a separate controlled migration"
+                    (hash 'schema-version stored-version))))
+
+;; An independent worker/diagnostic connection never creates or migrates a database.
+(module+ notification-connection
+  (provide call-with-notification-db)
+  (define (call-with-notification-db database operation #:read-only? [read-only? #f])
+    (define db
+      (connect-commerce-sqlite database (if read-only? 'read-only 'read/write)))
+    (dynamic-wind
+      void
+      (lambda ()
+        (require-current-schema! db)
+        (query-exec db "PRAGMA foreign_keys = ON")
+        (unless read-only? (query-exec db "PRAGMA synchronous = FULL"))
+        (operation db))
+      (lambda () (disconnect db)))))
+
 (define (open-sqlite-commerce-storage database #:read-only? [read-only? #f])
   (unless (path-string? database)
     (raise-argument-error
@@ -997,31 +1029,11 @@ SQL
   ;; Operator diagnostics must never bootstrap, migrate, or change indexes.
   ;; SQLite's read-only connection also rejects accidental writes by callers.
   (define connection
-    (sqlite3-connect
-     #:database database
-     #:mode (if read-only? 'read-only 'create)
-     #:busy-retry-delay 0.05
-     #:busy-retry-limit 40))
-  (with-handlers ([exn?
-                   (lambda (failure)
-                     (disconnect connection)
-                     (raise failure))])
+    (connect-commerce-sqlite database (if read-only? 'read-only 'create)))
+  (with-handlers ([exn? (lambda (failure) (disconnect connection) (raise failure))])
     (query-exec connection "PRAGMA foreign_keys = ON")
     (if read-only?
-        (let ([stored-application-id
-               (query-value connection "PRAGMA application_id")]
-              [stored-version
-               (query-value connection "PRAGMA user_version")])
-          (unless (= stored-application-id application-id)
-            (raise-commerce
-             'database-identity-conflict
-             "SQLite database does not belong to Commerce"
-             (hash 'application-id stored-application-id)))
-          (unless (= stored-version schema-version)
-            (raise-commerce
-             'database-schema-unsupported
-             "Commerce database requires a separate controlled migration"
-             (hash 'schema-version stored-version))))
+        (require-current-schema! connection)
         (begin
           ;; FULL makes a successful journal or projector commit the
           ;; durability boundary. Existing databases may migrate only here.
@@ -1147,6 +1159,13 @@ SQL
             (define-values (next-order intents)
               (project-order-event previous event))
             (write-order! connection next-order sequence processed-at)
+            (when (and (eq? (payment-event-kind event) 'payment-succeeded)
+                       (not (payment-event-paid-through event))
+                       (pair? intents))
+              (enqueue-order-paid! connection
+                                   (payment-event-provider event)
+                                   (payment-event-order-id event)
+                                   sequence processed-at))
             (define outbox-items
               (for/list ([intent (in-list intents)])
                 (write-outbox! connection intent sequence processed-at)))

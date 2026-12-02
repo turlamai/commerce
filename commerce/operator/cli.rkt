@@ -12,6 +12,7 @@
          racket/match
          racket/string
          "../health.rkt"
+         "../notifications.rkt"
          "../operator.rkt"
          "../storage.rkt"
          "../storage/sqlite.rkt"
@@ -25,7 +26,9 @@
    "  raco commerce doctor  <database>\n"
    "  raco commerce find    <database> [pending|processing|completed]\n"
    "  raco commerce explain <database> <provider> <order-id>\n"
-   "  raco commerce redrive <database> <idempotency-key>\n"))
+   "  raco commerce redrive <database> <idempotency-key>\n"
+   "  raco commerce notification-exceptions <database>\n"
+   "  raco commerce notification-resolve <database> <operation-key> <confirmed-delivered|confirmed-not-sent|redrive> <operator-id>\n"))
 
 (define (fail-usage!)
   ;; Automation must be able to parse a refusal as reliably as a success.
@@ -186,6 +189,22 @@
        (if (null? warnings) 0 1))
      (lambda () (storage-close storage)))))
 
+(define (command-notification-exceptions database)
+  (emit-json (order-notification-exceptions database))
+  0)
+
+(define (command-notification-resolve database key decision operator)
+  (define status (reconcile-order-notification! database key decision operator))
+  (if status
+      (begin (emit-json (hasheq 'status (symbol->string status))) 0)
+      (begin (emit-json (hasheq 'error "notification-decision-refused")) 1)))
+
+(define (with-notification-database database action)
+  (with-handlers ([exn:fail? (lambda (_)
+                              (emit-json (hasheq 'error "notification-operation-failed"))
+                              1)])
+    (with-existing-database database action)))
+
 ;; Returns the process exit code: 0 on success, 1 on typed refusal or
 ;; usage error. Output is JSON on stdout; module `main` performs the exit.
 (define (run-commerce-cli! arguments)
@@ -210,6 +229,11 @@
     [(vector "redrive" database key)
      (with-existing-database database
        (lambda () (command-redrive database key)))]
+    [(vector "notification-exceptions" database)
+     (with-notification-database database (lambda () (command-notification-exceptions database)))]
+    [(vector "notification-resolve" database key decision operator)
+     (with-notification-database database
+       (lambda () (command-notification-resolve database key (string->symbol decision) operator)))]
     [_ (fail-usage!)]))
 
 (module+ main

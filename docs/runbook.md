@@ -174,3 +174,45 @@ same journey against Pancake's live test environment:
    redaction review, then extend the fixture corpus and this drill.
 
 Production credentials never live in this repository or its CI.
+
+## Order payment notifications and reconciliation
+
+Schema v11 [queues one-time payment notifications](decisions/0028-order-notification-outbox.md)
+with the order projection. Existing projected orders are not backfilled. Deploy
+against a backed-up v10 database using the normal writable storage migration.
+If rolling back to software that only understands v10, restore a v10 snapshot
+and reconcile any sends made since that snapshot before resuming.
+
+An explicitly composed worker calls `run-order-notification!` from
+`commerce/notifications` on an existing database. The adapter receives the
+operation key, provider and order reference. Resolve any private routing at
+the adapter, bound its deadline by the lease interval and disable implicit
+transport retries. Return `delivered` on confirmed acceptance, `retryable` or
+`permanent` only when non-acceptance is definitive, and `ambiguous` otherwise.
+A timeout or lost response belongs in review. Use the same operation key as
+the transport's idempotency key when supported.
+
+```sh
+raco commerce notification-exceptions /path/to/commerce.sqlite
+raco commerce notification-resolve /path/to/commerce.sqlite OPERATION_KEY confirmed-delivered OPERATOR_ID
+raco commerce notification-resolve /path/to/commerce.sqlite OPERATION_KEY confirmed-not-sent OPERATOR_ID
+raco commerce notification-resolve /path/to/commerce.sqlite OPERATION_KEY redrive OPERATOR_ID
+```
+
+Verify the receiver's record by operation key before resolving an ambiguous
+send. If the receiver cannot confirm delivery, leave the row in review until
+the original sender and request are known to have stopped and the receiver
+authoritatively establishes non-acceptance. A lookup miss on an eventually
+consistent receiver is insufficient. Resolve confirmed delivery with
+`confirmed-delivered`. Resolve proven non-delivery with `confirmed-not-sent`.
+For a dead letter, first fix the cause of the definitive failure, then use
+`redrive`. Each accepted decision appends the typed action, operation key,
+timestamp and operator identifier to the existing audit trail. The commands
+never rewrite payment or Permit evidence.
+
+The repository's Python staging drill uses a separate SQLite file and a
+loopback HTTP receiver. Use an empty, private directory on the staging host.
+
+```sh
+python3 commerce-test/fixtures/notifications/staging.py "$(command -v racket)" /path/to/empty-private-directory
+```

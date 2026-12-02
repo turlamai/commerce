@@ -88,7 +88,7 @@
         (set! storage (open-sqlite-commerce-storage live))
         (storage-close storage)
         (set! sql (sqlite3-connect #:database live #:mode 'read/write))
-        (check-equal? (query-value sql "PRAGMA user_version") 10)
+        (check-equal? (query-value sql "PRAGMA user_version") 11)
         (define id (resolve-customer-id! sql "https://id.example" "existing"))
         (disconnect sql)
         (snapshot-commerce-database! live backup)
