@@ -18,7 +18,7 @@ Read `ROADMAP.md` and take only one bounded milestone slice at a time.
 ## Dependency direction
 
 ```text
-product -> Rivet or Glaze
+product -> selected application runtimes (as needed)
 product -> Permit
 product -> Commerce client (optional)
 
