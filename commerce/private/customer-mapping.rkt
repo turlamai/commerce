@@ -11,6 +11,8 @@
          product-account-owner
          customer-product-accounts
          issue-recovery-grant!
+         issue-key-delivery!
+         claim-account-binding-attempt!
          redeem-recovery-grant!
          recover-redemption-status
          recovery-operation-status
@@ -60,6 +62,22 @@
        completed_at INTEGER,
        FOREIGN KEY (product_id, account_id)
          REFERENCES commerce_customer_product_account_v1(product_id, account_id)
+     )")
+  (query-exec conn
+    "CREATE TABLE IF NOT EXISTS commerce_customer_key_delivery_v1 (
+       product_id TEXT NOT NULL COLLATE BINARY,
+       account_id TEXT NOT NULL COLLATE BINARY,
+       authenticated_at INTEGER NOT NULL,
+       PRIMARY KEY (product_id, account_id),
+       FOREIGN KEY (product_id, account_id)
+         REFERENCES commerce_customer_product_account_v1(product_id, account_id)
+     )")
+  (query-exec conn
+    "CREATE TABLE IF NOT EXISTS commerce_customer_binding_attempt_v1 (
+       customer_id TEXT PRIMARY KEY NOT NULL,
+       minute INTEGER NOT NULL,
+       attempts INTEGER NOT NULL,
+       FOREIGN KEY (customer_id) REFERENCES commerce_customer_identity_v1(customer_id)
      )"))
 
 (define (lookup-customer-id conn issuer subject)
@@ -139,24 +157,64 @@
 (define (grant-digest token)
   (sha256-bytes (open-input-bytes (string->bytes/utf-8 token))))
 
+(define (insert-recovery-grant! conn customer product account now)
+  (define token (string-append "rec_" (substring (fresh-customer-id) 4)))
+  (query-exec conn
+    "INSERT INTO commerce_recovery_grant_v1
+     (digest, customer_id, product_id, account_id, expires_at)
+     VALUES (?, ?, ?, ?, ?)"
+    (grant-digest token) customer product account (+ now 300))
+  token)
+
 (define (issue-recovery-grant! conn customer product account now)
   (check-product-account 'issue-recovery-grant! product account)
   (unless (valid-time? now) (error 'issue-recovery-grant! "invalid trusted time"))
   (unless (and (string? customer)
                (regexp-match? #px"^cus_[0-9a-f]{64}$" customer))
     (error 'issue-recovery-grant! "invalid customer identifier"))
-  (define token (string-append "rec_" (substring (fresh-customer-id) 4)))
   (call-with-transaction conn
     (lambda ()
-      (if (equal? (product-account-owner conn product account) customer)
-          (begin
-            (query-exec conn
-              "INSERT INTO commerce_recovery_grant_v1
-               (digest, customer_id, product_id, account_id, expires_at)
-               VALUES (?, ?, ?, ?, ?)"
-              (grant-digest token) customer product account (+ now 300))
-            token)
-          #f))
+      (and (equal? (product-account-owner conn product account) customer)
+           (insert-recovery-grant! conn customer product account now)))
+    #:option 'immediate))
+
+;; Reserve at most one delivery per newer provider authentication. Persist the
+;; fence and grant together before any network call. Lost responses require a
+;; fresh login and a new grant, never redelivery of a prior plaintext key.
+(define (issue-key-delivery! conn customer product account authenticated-at now)
+  (check-product-account 'issue-key-delivery! product account)
+  (unless (and (valid-time? now) (valid-time? authenticated-at)
+               (<= 0 (- now authenticated-at) 300))
+    (error 'issue-key-delivery! "invalid authentication time"))
+  (call-with-transaction conn
+    (lambda ()
+      (cond
+        [(not (equal? (product-account-owner conn product account) customer)) 'denied]
+        [else
+         (query-exec conn
+           "INSERT INTO commerce_customer_key_delivery_v1 VALUES (?, ?, ?)
+            ON CONFLICT (product_id, account_id) DO UPDATE SET
+              authenticated_at = excluded.authenticated_at
+            WHERE excluded.authenticated_at > authenticated_at"
+           product account authenticated-at)
+         (if (= 1 (query-value conn "SELECT changes()"))
+             (cons (insert-recovery-grant! conn customer product account now)
+                   (string-append "op_" (substring (fresh-customer-id) 4)))
+             'fresh-sign-in-required)]))
+    #:option 'immediate))
+
+(define (claim-account-binding-attempt! conn customer now)
+  (define minute (quotient now 60))
+  (call-with-transaction conn
+    (lambda ()
+      (query-exec conn
+        "INSERT INTO commerce_customer_binding_attempt_v1 VALUES (?, ?, 1)
+         ON CONFLICT(customer_id) DO UPDATE SET
+           minute = excluded.minute,
+           attempts = CASE WHEN excluded.minute > minute THEN 1 ELSE attempts + 1 END
+         WHERE excluded.minute > minute OR (excluded.minute = minute AND attempts < 8)"
+        customer minute)
+      (= 1 (query-value conn "SELECT changes()")))
     #:option 'immediate))
 
 (define (redeem-recovery-grant! conn product account token now #:operation-id [operation-id #f])

@@ -95,3 +95,28 @@ the database and any WAL files together, install the verified copy with the
 service owner and mode 0600, and start the service. Confirm Discovery, JWKS
 and login. Retain a separate encrypted copy and its recovery key off the host
 to cover host failure. Casdoor backup and Commerce backup are separate.
+
+## Publy key delivery
+
+On the same Unix host, provision the access-controlled socket described in
+[Publy's deploy guide](https://github.com/turlamai/publy/blob/main/deploy/README.md#optional-customer-key-recovery).
+Initialize a private nonce database with `initialize-sqlite-hosted-replay-store!`
+from `commerce/hosted-replay/sqlite`. Preserve it across restarts. Pass the
+following options to `customer-portal-service.rkt` before its positional
+arguments. The flags are atomic as a group.
+
+- `--publy-socket` selects the product-owned socket for ownership proof and
+  delivery. Grant its group only to the two service accounts.
+- `--recovery-key`, `--recovery-nonce-db`, `--recovery-issuer` and
+  `--recovery-service-id` configure Publy's dedicated authenticated callback.
+  Keep `/v1/recovery/*` internal at the HTTPS proxy. Continue to disable or
+  redact portal request logging.
+- Optionally pass `--identity-logout` with a provider logout URL on the issuer
+  origin. The portal shows it for users whose provider session persists.
+
+Binding requires the current product key and a recent, verified identity session.
+Commerce reserves one delivery per account and newer identity authentication
+before contacting Publy. The browser creates a non-exportable key pair and
+decrypts the replacement; Commerce receives only the ciphertext. Lost or
+interrupted delivery requires a fresh sign-in and a new replacement, which
+invalidates the undelivered key. This flow grants no paid rights.

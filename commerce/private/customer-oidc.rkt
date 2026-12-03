@@ -80,23 +80,36 @@
          #:with-connection with-connection #:origin origin
          #:client executable #:config config
          #:recovery-service [recovery-service #f]
-         #:verify-product [verify-product #f] #:clock [clock current-seconds])
+         #:verify-product [verify-product #f]
+         #:deliver-product [deliver-product #f] #:identity-logout [identity-logout #f]
+         #:clock [clock current-seconds])
   (define settings (call-with-input-file config read-json))
   (unless (and (hash? settings)
                (equal? (hash-ref settings 'redirect_uri #f)
                        (string-append origin "/customer/callback")))
     (error 'make-customer-oidc-portal "OIDC callback must match customer portal origin"))
+  (define issuer (hash-ref settings 'issuer #f))
+  (when identity-logout
+    (define sign-out (string->url identity-logout))
+    (define identity (string->url issuer))
+    (unless (and (regexp-match? #px"^https://[A-Za-z0-9.:/-]+$" identity-logout)
+                 (equal? (url-host sign-out) (url-host identity))
+                 (= (or (url-port sign-out) 443) (or (url-port identity) 443))
+                 (pair? (url-path sign-out)))
+      (error 'make-customer-oidc-portal "identity sign-out must use the configured issuer origin")))
   (define client-slots (make-semaphore 4))
   (define (provider-call payload)
     (call-with-semaphore client-slots
       (lambda () (run-client executable config payload))
       (lambda () #f)))
-  (make-portal with-connection origin (hash-ref settings 'issuer #f)
+  (make-portal with-connection origin issuer
                (hash-ref settings 'client_id #f) provider-call
-               recovery-service verify-product clock))
+               recovery-service verify-product clock
+               #:deliver-product deliver-product #:identity-logout identity-logout))
 
 (define (make-portal with-connection origin issuer client-id provider-call
-                     recovery-service verify-product clock)
+                     recovery-service verify-product clock
+                     #:deliver-product [deliver-product #f] #:identity-logout [identity-logout #f])
   (define adapter
     (make-customer-identity-adapter #:issuer issuer #:audience client-id
                                     #:verify values #:clock clock))
@@ -168,7 +181,8 @@
    #:callback (make-customer-login-callback
                #:with-connection with-connection #:adapter adapter
                #:finish-oidc finish-login #:clock clock)
-   #:recovery-service recovery-service #:verify-product verify-product))
+   #:recovery-service recovery-service #:verify-product verify-product
+   #:deliver-product deliver-product #:identity-logout identity-logout))
 
 (module+ test
   (require db net/uri-codec racket/promise rackunit "customer-mapping.rkt")

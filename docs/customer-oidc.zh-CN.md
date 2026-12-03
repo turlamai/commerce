@@ -40,3 +40,22 @@ CGO_ENABLED=0 go -C deploy/oidc-client build -trimpath -o /tmp/commerce-oidc-cli
 racket examples/customer-portal-service.rkt /path/to/isolated-commerce.db \
   https://customer.example /tmp/commerce-oidc-client /etc/commerce/oidc-client.json 18752
 ```
+
+## Publy Key 交付
+
+在同一 Unix 主机按 [Publy 部署指南](https://github.com/turlamai/publy/blob/main/deploy/README.zh-CN.md#可选的客户-api-key-恢复)
+配置访问受限的 socket。用 `commerce/hosted-replay/sqlite` 的
+`initialize-sqlite-hosted-replay-store!` 初始化独立 nonce 数据库，并在重启后保留。
+在 `customer-portal-service.rkt` 的位置参数之前传入以下选项。
+
+- `--publy-socket` 指向 Publy 的私有 socket，用于核验账号归属及交付 Key。
+  socket 所属组仅包含两个服务账号。
+- `--recovery-key`、`--recovery-nonce-db`、`--recovery-issuer` 和
+  `--recovery-service-id` 配置 Publy 的独立认证回调。这五个恢复选项一起启用。
+  HTTPS 代理只在内部放行 `/v1/recovery/*`，门户请求日志继续关闭或脱敏。
+- 可选的 `--identity-logout` 指向 issuer 同源的身份提供方登出地址，供仍有身份会话的用户使用。
+
+绑定需要当前产品 Key 与近期验证的登录会话。Commerce 为每个账号和更新的身份认证
+持久化一次交付许可，再联系 Publy。浏览器生成不可导出的私钥并解密替换 Key，
+Commerce 只接收密文。交付中断后须重新登录并申请换发，随后第一把未送达的 Key 失效。
+账号恢复不授予付费权益。
