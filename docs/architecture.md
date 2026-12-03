@@ -54,7 +54,7 @@ projection               |
 | Provider | Payment methods, money movement, provider ledger, billing UI, transaction tax/MoR duties where contracted, refunds and disputes |
 | Permit | Credential protocol, trust verification, entitlement/trial/activation semantics, local policy evaluation, issuer primitives |
 | Rivet/Glaze | Application lifecycle, UI host, secure storage primitives, distribution, update integrity |
-| Keel | Transport-neutral application value/schema/lifecycle vocabulary used by desktop runtimes |
+| Keel | Application value, schema, and lifecycle vocabulary independent of UI frameworks, platforms, and transports |
 | Product/identity service | Stable subject binding, login, account recovery, and verified identity changes |
 
 ## Source of truth

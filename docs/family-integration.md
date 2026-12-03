@@ -23,7 +23,7 @@ Commerce does not own:
 ## Dependency direction
 
 ```text
-Product ──> Rivet or Glaze ──> Keel
+Product ──> selected application runtimes (as needed)
    ├──────> Permit
    └──────> Commerce client (optional) ──> Commerce service
                                                ├── provider adapters
@@ -32,7 +32,7 @@ Product ──> Rivet or Glaze ──> Keel
 
 The default `commerce` facade and pure core do not import Permit. Only the
 explicit issuer adapter may consume `permit/issuer`, and Permit never imports
-Commerce. Rivet, Glaze, and Keel never import Commerce. An operator UI may be a
+Commerce. Rivet, Glaze, and Keel never import Commerce. A product integrates Commerce independently of its choice of UI runtimes. An operator UI may be a
 separate Glaze product without making the headless Commerce service depend on
 Glaze.
 
