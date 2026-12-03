@@ -59,10 +59,13 @@ durable credential evidence, and hands the customer a one-time claim token,
 the refund and operator replay surface, tests, and one runnable purchase
 walkthrough.
 
-Commerce is not yet published to the official Racket package catalog; install
-from this repository:
+Commerce is published in the official [Racket package
+catalog](https://pkgs.racket-lang.org/):
 
 ```bash
+raco pkg install commerce
+
+# or from this repository:
 git clone https://github.com/turlamai/commerce.git
 cd commerce
 raco pkg install --auto --name commerce --link "$PWD"

@@ -53,9 +53,12 @@ owner 安全的租约状态机和事务型 lineage 写入器，显式 issuer wor
 签名、把签名信封落为持久凭证证据，交给客户一枚一次性 claim token，并提供
 退款与运营重放面。
 
-Commerce 尚未发布到 Racket 官方包目录，请从本仓库安装：
+Commerce 已发布到 [Racket 官方包目录](https://pkgs.racket-lang.org/)：
 
 ```bash
+raco pkg install commerce
+
+# 或从本仓库安装：
 git clone https://github.com/turlamai/commerce.git
 cd commerce
 raco pkg install --auto --name commerce --link "$PWD"

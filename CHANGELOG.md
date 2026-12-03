@@ -11,6 +11,8 @@ All notable changes to Commerce are documented here. The format is based on
   reauthentication. Include an isolated Casdoor SQLite service and encrypted
   online backup and restore tooling.
 
+- Publish the package to the Racket package catalog.
+
 ## [0.1.4] - 2026-11-28
 
 - Align family integration documentation with the implemented provider-specific NowPay Direct authorization path; the generic hosted entitlement read remains a proposal.
