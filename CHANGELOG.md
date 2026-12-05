@@ -6,6 +6,10 @@ All notable changes to Commerce are documented here. The format is based on
 
 ## Unreleased
 
+## [0.1.5] - 2026-12-05
+
+- Deliver encrypted Publy API key replacements through the customer portal.
+  A fresh verified sign-in authorizes recovery after interrupted delivery.
 - Add an opt-in customer portal OIDC edge with browser-bound one-use state,
   PKCE S256, JWKS-backed ID-token verification, local logout and explicit
   reauthentication. Include an isolated Casdoor SQLite service and encrypted
