@@ -1,0 +1,21 @@
+[Unit]
+Description=Commerce staging Casdoor email relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+ExecStartPre=+/usr/sbin/nft -f /etc/commerce-casdoor-staging/mail-relay.nft
+ExecStart=/usr/bin/python3 /opt/commerce-casdoor-staging/mail-relay.py
+ExecStopPost=+/usr/sbin/nft destroy table inet commerce_casdoor_mail_staging
+LoadCredentialEncrypted=resend-key:/etc/credstore.encrypted/commerce-staging-resend
+EnvironmentFile=/etc/commerce-casdoor-staging/mail-relay.env
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

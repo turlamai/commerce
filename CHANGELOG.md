@@ -6,6 +6,10 @@ All notable changes to Commerce are documented here. The format is based on
 
 ## Unreleased
 
+- Add an isolated Casdoor staging relay for Resend registration and password
+  reset email verification. The relay uses an encrypted SMTP credential and
+  limits sending to one test recipient.
+
 ## [0.1.5] - 2026-12-05
 
 - Deliver encrypted Publy API key replacements through the customer portal.
