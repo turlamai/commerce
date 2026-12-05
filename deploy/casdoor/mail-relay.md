@@ -36,3 +36,28 @@ To disable this staging integration, disable the relay unit and remove the two
 provider references from the isolated test application. The unit removes its
 dedicated nftables table when it stops. Leave the shared staging application
 and the public identity route outside this rollout.
+
+## Production mail
+
+Use a separate Casdoor service identity, SQLite database, and canonical HTTPS
+issuer. Initialize the administrator on loopback, disable the built-in self-signup,
+generate a fresh OIDC signing certificate, and allow only the exact customer portal
+callback. Independently back up and restore the identity database before making the
+public routes live.
+
+Install the same relay as `/opt/commerce-casdoor/resend-mail-relay.py` and use
+`commerce-casdoor-mail.service`. Put the encrypted `resend-key` credential at
+`/etc/credstore.encrypted/commerce-resend`. Use the production nftables example with
+the production Casdoor service UID and install it at
+`/etc/commerce-casdoor/mail-relay.nft`. The staging policy remains restricted to
+its configured address. The production unit accepts one destination per
+request, enforces a short global send interval, and counts attempts against
+the UTC daily limit in a private SQLite state directory. Set the daily limit
+below the provider quota when that quota is shared with staging.
+
+Point the production Email providers to `http://127.0.0.1:18854/send`. Keep the
+port private and confirm that other local UIDs cannot reach it. Verify Casdoor's
+canonical issuer and JWKS, verify that signup requires a valid email code, and
+check that the production proxy blocks recovery callbacks defined for private
+service-to-service use. Keep the production account-recovery and payment
+configurations independent.

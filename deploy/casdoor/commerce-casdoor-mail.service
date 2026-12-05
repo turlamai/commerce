@@ -1,0 +1,25 @@
+[Unit]
+Description=Commerce production Casdoor email relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=commerce-casdoor-mail
+StateDirectoryMode=0700
+UMask=0077
+Environment=CASDOOR_MAIL_PORT=18854
+Environment=CASDOOR_MAIL_DAILY_LIMIT=90
+ExecStartPre=+/usr/sbin/nft -f /etc/commerce-casdoor/mail-relay.nft
+ExecStart=/usr/bin/python3 /opt/commerce-casdoor/resend-mail-relay.py
+ExecStopPost=+/usr/sbin/nft destroy table inet commerce_casdoor_mail
+LoadCredentialEncrypted=resend-key:/etc/credstore.encrypted/commerce-resend
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

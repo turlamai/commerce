@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import runpy
 import smtplib
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
@@ -18,6 +19,8 @@ class RelayTest(unittest.TestCase):
         self.server = HTTPServer(("127.0.0.1", 0), relay["MailRelay"])
         self.server.recipient = RECIPIENT
         self.server.key = "synthetic"
+        self.server.budget = None
+        self.server.last_send = float("-inf")
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.addCleanup(self.server.server_close)
@@ -48,6 +51,23 @@ class RelayTest(unittest.TestCase):
     def test_other_addresses_never_reach_smtp(self, smtp_ssl):
         self.assertEqual(self.post(recipient="other@example.test"), 403)
         self.assertEqual(self.post(sender="other@example.test"), 403)
+        smtp_ssl.assert_not_called()
+
+    @patch("smtplib.SMTP_SSL")
+    def test_production_budget_survives_a_new_handler(self, smtp_ssl):
+        with tempfile.TemporaryDirectory() as directory:
+            self.server.recipient = None
+            self.server.budget = str(Path(directory) / "budget.db")
+            self.server.daily_limit = 1
+            self.assertEqual(self.post(recipient="first@example.test"), 200)
+            self.server.last_send = float("-inf")
+            self.assertEqual(self.post(recipient="second@example.test"), 429)
+        smtp_ssl.assert_called_once()
+
+    @patch("smtplib.SMTP_SSL")
+    def test_production_rejects_multiple_recipients_in_one_field(self, smtp_ssl):
+        self.server.recipient = None
+        self.assertEqual(self.post(recipient="a@example.test,b@example.test"), 400)
         smtp_ssl.assert_not_called()
 
     @patch("smtplib.SMTP_SSL", side_effect=smtplib.SMTPAuthenticationError(535, b"denied"))
