@@ -83,6 +83,11 @@ Operator configuration fixes provider and redirect origins. Query strings,
 login state, cookies, ID tokens and product credentials are excluded from
 ordinary logs.
 
+The [Casdoor staging mail relay](../deploy/casdoor/mail-relay.md) uses an
+encrypted SMTP credential and accepts only the configured test recipient from
+the local Casdoor service UID. SMTP failures surface as failed send requests.
+The relay keeps message bodies and codes out of its logs.
+
 ## Key custody
 
 No production private key or provider secret is committed, bundled, printed, or

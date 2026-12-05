@@ -1,0 +1,38 @@
+# Casdoor staging email
+
+Use a separate application on the loopback-only Casdoor staging instance to
+validate registration and password reset through Resend. The relay accepts only
+the configured test recipient and does not store message bodies, verification
+codes, or the SMTP credential in the Casdoor database. Production needs its own
+configuration and delivery drill.
+
+Install `resend-mail-relay.py` as
+`/opt/commerce-casdoor-staging/mail-relay.py`. Install
+`commerce-casdoor-mail-staging.service` in the systemd unit directory. Replace
+`CASDOOR_UID` in `mail-relay.nft.example` with the numeric UID of the
+`commerce-casdoor` service account and install it as
+`/etc/commerce-casdoor-staging/mail-relay.nft`. Validate the rules using
+`nft -c -f` before starting the service. This dedicated nftables table restricts
+the loopback port to the Casdoor service UID while the relay is running.
+
+In the root-owned `/etc/commerce-casdoor-staging/mail-relay.env`, set
+`CASDOOR_TEST_MAIL_RECIPIENT` to the authorized test address. Install a
+systemd-encrypted credential named `resend-key` in
+`/etc/credstore.encrypted/commerce-staging-resend`. Use a Resend key scoped to
+sending from `notify.jrtx.site`, and feed it to `systemd-creds encrypt` over
+standard input. Reload systemd and enable the staging relay. A GET request to
+`http://127.0.0.1:18754/health` should return 204 under the Casdoor service UID
+and be rejected under other local UIDs.
+
+In the staging Casdoor console, assign two Custom HTTP Email providers to an
+isolated application. Use the `signup` and `forget` application provider rules,
+separate email subjects, and `%s` in each body for the code. Both providers POST
+JSON to `http://127.0.0.1:18754/send` and use
+`no-reply@notify.jrtx.site` as their sender. Set the Email signup item to require
+verification. Verify the registration code, the password change, and the new
+password login. Check both delivery events in Resend and remove the test user.
+
+To disable this staging integration, disable the relay unit and remove the two
+provider references from the isolated test application. The unit removes its
+dedicated nftables table when it stops. Leave the shared staging application
+and the public identity route outside this rollout.

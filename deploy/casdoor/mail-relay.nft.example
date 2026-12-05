@@ -1,0 +1,6 @@
+table inet commerce_casdoor_mail_staging {
+    chain output {
+        type filter hook output priority 0; policy accept;
+        oifname "lo" ip daddr 127.0.0.1 tcp dport 18754 meta skuid != CASDOOR_UID reject with tcp reset
+    }
+}
