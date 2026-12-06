@@ -19,6 +19,7 @@
          #:reauthenticate [reauthenticate #f]
          #:recovery-service [recovery-service #f]
          #:verify-product [verify-product #f] #:deliver-product [deliver-product #f]
+         #:enroll-product [enroll-product #f] #:hosted-status [hosted-status #f]
          #:identity-logout [identity-logout #f] #:clock [clock current-seconds])
   (unless (and (procedure? login) (procedure-arity-includes? login 1)
                (procedure? callback) (procedure-arity-includes? callback 1)
@@ -29,14 +30,15 @@
               (and (procedure? recovery-service) (procedure-arity-includes? recovery-service 1)))
     (error 'make-customer-portal-servlet "invalid recovery service handler"))
   (define api (make-customer-api-servlet #:with-connection with-connection
-                                        #:origin origin #:clock clock #:verify-product verify-product #:deliver-product deliver-product))
+                                        #:origin origin #:clock clock #:verify-product verify-product #:deliver-product deliver-product
+                                        #:enroll-product enroll-product #:hosted-status hosted-status))
   (lambda (request)
     (define uri (request-uri request))
     (define target (url->string uri))
     (define method (request-method request))
     (cond
       [(and (equal? method #"GET") (equal? target "/customer"))
-       (customer-portal-page #:reauthentication? (and reauthenticate #t) #:identity-logout identity-logout)]
+       (customer-portal-page #:hosted? (and enroll-product hosted-status #t) #:reauthentication? (and reauthenticate #t) #:identity-logout identity-logout)]
       [(and (equal? method #"GET") (equal? target "/customer/assets/portal.css"))
        (customer-portal-css)]
       [(and (equal? method #"GET") (equal? target "/customer/assets/portal.js"))
@@ -53,6 +55,9 @@
       [(and (equal? method #"POST")
             (member target '("/v1/customer/session" "/v1/customer/accounts"
                              "/v1/customer/recovery" "/v1/customer/logout")))
+       (api request)]
+      [(and enroll-product hosted-status (equal? method #"POST")
+            (member target '("/v1/customer/enroll" "/v1/customer/hosted-status")))
        (api request)]
       [(and deliver-product (equal? method #"POST")
             (equal? target "/v1/customer/deliver"))

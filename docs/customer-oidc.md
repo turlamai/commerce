@@ -120,3 +120,29 @@ before contacting Publy. The browser creates a non-exportable key pair and
 decrypts the replacement; Commerce receives only the ciphertext. Lost or
 interrupted delivery requires a fresh sign-in and a new replacement, which
 invalidates the undelivered key. This flow grants no paid rights.
+
+## Verified-email purchase for Publy
+
+For a Publy deployment with NowPay Direct, pass `--publy-hosted` alongside
+the complete key delivery configuration and use an OIDC client configured for
+email sign-in. The portal requests `openid email` and requires an ID token
+with a signed email address and `email_verified: true`. Only the boolean
+verification result is persisted in the portal session. Commerce's stable
+customer identity is the signed issuer and case-sensitive subject.
+
+In the isolated Casdoor customer application, enable self-signup for its
+organization and configure **Magic link → Sign in or sign up**. Associate a
+working Email provider with the application's `magicLink` rule. Use
+`%link`, `%code` and `%expireTime` in customized mail content so the
+customer can use the link in the requesting browser or enter the code there
+when reading the mail on another device. Configure signup restrictions and
+required fields so a new customer can finish with just their email. Verify
+sign-in, first signup, the signed email claim and the explicit fresh-email
+challenge for reauthentication on the deployed provider before redirecting
+Publy's public purchase entry.
+
+The portal obtains the product's opaque account over the private socket.
+Requests are bound to the signed-in customer, and the product's Permit
+decision controls active access. Existing links take precedence over
+enrolling a new account. In-flight enrollment can be retried with the same
+customer identity after a service or database failure.

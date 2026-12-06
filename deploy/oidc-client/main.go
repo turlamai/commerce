@@ -41,14 +41,16 @@ type request struct {
 	Verifier       string `json:"verifier"`
 	Code           string `json:"code"`
 	Reauthenticate bool   `json:"reauthenticate"`
+	EmailSignIn    bool   `json:"email_sign_in"`
 }
 
 type claims struct {
-	Issuer   string `json:"iss"`
-	Audience string `json:"aud"`
-	Subject  string `json:"sub"`
-	AuthTime int64  `json:"auth_time"`
-	Expiry   int64  `json:"exp"`
+	Issuer        string `json:"iss"`
+	Audience      string `json:"aud"`
+	Subject       string `json:"sub"`
+	AuthTime      int64  `json:"auth_time"`
+	Expiry        int64  `json:"exp"`
+	EmailVerified bool   `json:"email_verified,omitempty"`
 }
 
 func (c config) allows(rawURL string) bool {
@@ -133,6 +135,9 @@ func run(c config, r request) (any, error) {
 		ClientID: c.ClientID, ClientSecret: c.ClientSecret,
 		RedirectURL: c.RedirectURI, Endpoint: endpoints, Scopes: []string{oidc.ScopeOpenID},
 	}
+	if r.EmailSignIn {
+		oauth.Scopes = append(oauth.Scopes, "email")
+	}
 	if r.Operation == "begin" {
 		if len(r.State) != 64 {
 			return nil, errRejected
@@ -171,8 +176,10 @@ func run(c config, r request) (any, error) {
 
 func verifiedClaims(id *oidc.IDToken, client, nonce string, now int64) (claims, error) {
 	var fields struct {
-		AuthTime int64  `json:"auth_time"`
-		AZP      string `json:"azp"`
+		AuthTime      int64  `json:"auth_time"`
+		AZP           string `json:"azp"`
+		Email         string `json:"email"`
+		EmailVerified bool   `json:"email_verified"`
 	}
 	if err := id.Claims(&fields); err != nil {
 		return claims{}, err
@@ -186,7 +193,7 @@ func verifiedClaims(id *oidc.IDToken, client, nonce string, now int64) (claims, 
 		now-fields.AuthTime > maxAuthAge {
 		return claims{}, errRejected
 	}
-	return claims{id.Issuer, client, id.Subject, fields.AuthTime, id.Expiry.Unix()}, nil
+	return claims{id.Issuer, client, id.Subject, fields.AuthTime, id.Expiry.Unix(), fields.EmailVerified && fields.Email != ""}, nil
 }
 
 func readJSON(in io.Reader, dest any) error {

@@ -82,6 +82,7 @@
          #:recovery-service [recovery-service #f]
          #:verify-product [verify-product #f]
          #:deliver-product [deliver-product #f] #:identity-logout [identity-logout #f]
+         #:enroll-product [enroll-product #f] #:hosted-status [hosted-status #f]
          #:clock [clock current-seconds])
   (define settings (call-with-input-file config read-json))
   (unless (and (hash? settings)
@@ -105,14 +106,17 @@
   (make-portal with-connection origin issuer
                (hash-ref settings 'client_id #f) provider-call
                recovery-service verify-product clock
-               #:deliver-product deliver-product #:identity-logout identity-logout))
+               #:deliver-product deliver-product #:identity-logout identity-logout
+               #:enroll-product enroll-product #:hosted-status hosted-status))
 
 (define (make-portal with-connection origin issuer client-id provider-call
                      recovery-service verify-product clock
-                     #:deliver-product [deliver-product #f] #:identity-logout [identity-logout #f])
+                     #:deliver-product [deliver-product #f] #:identity-logout [identity-logout #f]
+                     #:enroll-product [enroll-product #f] #:hosted-status [hosted-status #f])
   (define adapter
     (make-customer-identity-adapter #:issuer issuer #:audience client-id
                                     #:verify values #:clock clock))
+  (define email-sign-in? (and enroll-product hosted-status #t))
   (define transactions (make-hash))
   (define transaction-lock (make-semaphore 1))
 
@@ -124,7 +128,7 @@
       (define verifier (random-token))
       (define result
         (provider-call (hasheq 'operation "begin" 'state state 'nonce nonce 'verifier verifier
-                              'reauthenticate reauthenticate?)))
+                              'reauthenticate reauthenticate? 'email_sign_in email-sign-in?)))
       (define location (and (hash? result) (hash-ref result 'authorization_url #f)))
       (define stored?
         (and (string? location)
@@ -166,8 +170,10 @@
                 (provider-call
                  (hasheq 'operation "finish" 'code code
                          'nonce (login-transaction-nonce transaction)
-                         'verifier (login-transaction-verifier transaction)))])
+                         'verifier (login-transaction-verifier transaction)
+                         'email_sign_in email-sign-in?))])
            (and (hash? claims)
+                (or (not email-sign-in?) (eq? (hash-ref claims 'email_verified #f) #t))
                 (or (not (login-transaction-reauthenticate? transaction))
                     (let ([authenticated-at (hash-ref claims 'auth_time #f)])
                       (and (exact-integer? authenticated-at)
@@ -182,7 +188,8 @@
                #:with-connection with-connection #:adapter adapter
                #:finish-oidc finish-login #:clock clock)
    #:recovery-service recovery-service #:verify-product verify-product
-   #:deliver-product deliver-product #:identity-logout identity-logout))
+   #:deliver-product deliver-product #:identity-logout identity-logout
+   #:enroll-product enroll-product #:hosted-status hosted-status))
 
 (module+ test
   (require db net/uri-codec racket/promise rackunit "customer-mapping.rkt")

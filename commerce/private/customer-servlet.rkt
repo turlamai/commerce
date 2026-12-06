@@ -22,6 +22,7 @@
          #:with-connection with-connection
          #:origin origin #:verify-product [verify-product #f]
          #:deliver-product [deliver-product #f]
+         #:enroll-product [enroll-product #f] #:hosted-status [hosted-status #f]
          #:clock [clock current-seconds])
   (unless (and (procedure? with-connection)
                (procedure-arity-includes? with-connection 1)
@@ -56,7 +57,8 @@
                  #:body (or (request-post-data/raw request) #"")
                  #:session-token token #:csrf-token csrf
                  #:origin observed-origin #:expected-origin origin #:now (clock)
-                 #:verify-product verify-product #:deliver-product deliver-product)))))
+                 #:verify-product verify-product #:deliver-product deliver-product
+                 #:enroll-product enroll-product #:hosted-status hosted-status)))))
       (define response-headers
         (for/list ([h (in-list headers)] #:unless (equal? (car h) "Content-Type"))
           (header (string->bytes/utf-8 (car h)) (string->bytes/utf-8 (cdr h)))))

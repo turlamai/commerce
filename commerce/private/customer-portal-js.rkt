@@ -11,6 +11,8 @@
 const byId = id => document.getElementById(id);
 let csrf = null;
 let deliveryEnabled = false;
+let hostedEnabled = false;
+let checkoutAccount = null;
 let busy = false;
 const status = message => { byId("status").textContent = message; };
 function clearKey() {
@@ -23,7 +25,11 @@ function signedOut() {
   deliveryEnabled = false;
   byId("legacy-key").value = "";
   byId("binding").hidden = true;
+  byId("previous-account").hidden = true;
   byId("accounts").replaceChildren();
+  resetCheckout();
+  byId("hosted").hidden = true;
+  hostedEnabled = false;
   byId("signed-in").hidden = true;
   byId("signed-out").hidden = false;
 }
@@ -37,7 +43,7 @@ async function api(action, body) {
   if (!response.ok) {
     const result = await response.json().catch(() => null);
     if (result?.error === "reauthentication-required" || result?.error === "fresh-sign-in-required")
-      throw new Error("Sign in again before linking or recovering an account.");
+      throw new Error(hostedEnabled ? "请重新验证邮箱后继续。" : "Sign in again before linking or recovering an account.");
     throw new Error("Request could not be completed.");
   }
   return response.json();
@@ -45,9 +51,9 @@ async function api(action, body) {
 async function run(task) {
   if (busy) return;
   busy = true;
-  byId("bind").disabled = byId("load").disabled = byId("logout").disabled = true;
+  byId("bind").disabled = byId("load").disabled = byId("logout").disabled = byId("enroll").disabled = byId("refresh-hosted").disabled = true;
   try { await task(); } catch (error) { status(error instanceof Error ? error.message : "Request failed."); }
-  finally { busy = false; byId("bind").disabled = byId("load").disabled = byId("logout").disabled = false; }
+  finally { busy = false; byId("bind").disabled = byId("load").disabled = byId("logout").disabled = byId("enroll").disabled = byId("refresh-hosted").disabled = false; }
 }
 function encodeBase64Url(bytes) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -55,7 +61,7 @@ function encodeBase64Url(bytes) {
 }
 async function replaceKey(account) {
   clearKey();
-  status("Requesting a new key…");
+  status(hostedEnabled ? "正在生成新 Key…" : "Requesting a new key…");
   try {
     const keys = await crypto.subtle.generateKey({
       name: "RSA-OAEP", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256"
@@ -71,32 +77,108 @@ async function replaceKey(account) {
     if (!/^publy_[a-zA-Z0-9_-]{20,100}$/.test(key)) throw new Error("Invalid product key.");
     byId("key-value").textContent = key;
     byId("delivered-key").hidden = false;
-    status("New API key ready.");
+    status(hostedEnabled ? "新 API Key 已生成。" : "New API key ready.");
   } catch {
-    status("Key delivery did not complete. Sign in again and request another key.");
+    status(hostedEnabled ? "未能显示新 Key。请重新验证邮箱后再试。" : "Key delivery did not complete. Sign in again and request another key.");
   }
 }
 byId("hide-key").addEventListener("click", clearKey);
+byId("copy-key").addEventListener("click", async () => {
+  const value = byId("key-value").textContent;
+  if (!value) return;
+  try { await navigator.clipboard.writeText(value); status("Key 已复制。"); }
+  catch { status("请手动复制页面上的 Key。"); }
+});
+function resetCheckout() {
+  checkoutAccount = null;
+  byId("hosted-state").textContent = "";
+  byId("checkout-link").hidden = byId("checkout-qr").hidden = byId("refresh-hosted").hidden = byId("setup-link").hidden = byId("get-key").hidden = true;
+  byId("checkout-link").removeAttribute("href");
+  byId("setup-link").removeAttribute("href");
+  byId("checkout-qr").removeAttribute("src");
+}
+async function showCheckout(account) {
+  resetCheckout();
+  checkoutAccount = account;
+  byId("hosted-state").textContent = "正在核对权益…";
+  let result;
+  try { result = await api("hosted-status", { account_id: account }); }
+  catch (error) {
+    if (checkoutAccount) {
+      byId("hosted-state").textContent = "暂时无法核对权益，请刷新重试。";
+      byId("refresh-hosted").hidden = false;
+    }
+    throw error;
+  }
+  byId("refresh-hosted").hidden = false;
+  byId("refresh-hosted").textContent = "刷新权益";
+  if (result.status === "active") {
+    byId("hosted-state").textContent = "已开通，有效期至 " + result.validUntil + "。";
+    byId("get-key").hidden = !deliveryEnabled;
+    if (result.setupUrl?.startsWith("https://")) {
+      byId("setup-link").href = result.setupUrl;
+      byId("setup-link").hidden = false;
+    }
+    return;
+  }
+  if (!result.purchaseUrl && !result.qrDataUrl) {
+    byId("hosted-state").textContent = "当前暂未开放购买。";
+    return;
+  }
+  byId("refresh-hosted").textContent = "已完成付款，刷新权益";
+  byId("hosted-state").textContent = "请通过支付宝付款。付款后回来刷新权益。";
+  if (result.purchaseUrl?.startsWith("https://") || result.purchaseUrl?.startsWith("alipays://platformapi/startapp")) {
+    byId("checkout-link").href = result.purchaseUrl;
+    byId("checkout-link").hidden = false;
+  }
+  if (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(result.qrDataUrl)) {
+    byId("checkout-qr").src = result.qrDataUrl;
+    byId("checkout-qr").hidden = false;
+  }
+}
+byId("enroll").addEventListener("click", () => run(async () => {
+  const result = await api("enroll", {});
+  if (!Array.isArray(result.accounts) || result.accounts.length === 0)
+    throw new Error("无法开通账户，请重试。");
+  await loadAccounts();
+  if (result.accounts.length === 1) await showCheckout(result.accounts[0]);
+}));
+function requestKey(account) {
+  if (busy || (hostedEnabled && !window.confirm("如果已有 API Key，生成新 Key 后原 Key 会立即失效。继续？"))) return;
+  run(() => replaceKey(account));
+}
+byId("get-key").addEventListener("click", () => { if (checkoutAccount) requestKey(checkoutAccount); });
+byId("refresh-hosted").addEventListener("click", () => {
+  if (checkoutAccount) run(() => showCheckout(checkoutAccount));
+});
 window.addEventListener("pagehide", clearKey);
 async function loadAccounts() {
   const result = await api("accounts", {product_id: byId("product").value});
   if (!Array.isArray(result.accounts) || !result.accounts.every(v => typeof v === "string"))
     throw new Error("Unexpected account response.");
+  byId("enroll").hidden = result.accounts.length !== 0;
   const list = byId("accounts");
   list.replaceChildren();
   for (const account of result.accounts) {
     const item = document.createElement("li");
-    item.textContent = account;
+    item.textContent = hostedEnabled ? (result.accounts.length === 1 ? "我的 Publy 账户" : "Publy · " + account.slice(-8)) : account;
+    if (hostedEnabled) {
+      const purchase = document.createElement("button");
+      purchase.type = "button";
+      purchase.textContent = "查看权益或购买";
+      purchase.addEventListener("click", () => run(() => showCheckout(account)));
+      item.append(" ", purchase);
+    }
     if (deliveryEnabled) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = "Replace API key";
-      button.addEventListener("click", () => run(() => replaceKey(account)));
+      button.textContent = hostedEnabled ? "重置 API Key" : "Replace API key";
+      button.addEventListener("click", () => requestKey(account));
       item.append(" ", button);
     }
     list.append(item);
   }
-  status(result.accounts.length ? "Accounts loaded." : "No linked accounts.");
+  status(hostedEnabled ? "" : (result.accounts.length ? "Accounts loaded." : "No linked accounts."));
 }
 byId("binding").addEventListener("submit", event => {
   event.preventDefault();
@@ -130,9 +212,16 @@ run(async () => {
     throw new Error("Invalid session response.");
   csrf = session.csrf_token;
   deliveryEnabled = session.delivery_enabled === true;
+  hostedEnabled = session.hosted_enabled === true;
+  byId("hosted").hidden = !hostedEnabled;
   byId("signed-out").hidden = true;
   byId("signed-in").hidden = false;
-  byId("binding").hidden = session.binding_enabled !== true;
+  byId("account-controls").hidden = hostedEnabled;
+  const binding = byId("binding");
+  const previous = byId("previous-account");
+  if (hostedEnabled) previous.append(binding);
+  previous.hidden = !hostedEnabled || session.binding_enabled !== true;
+  binding.hidden = session.binding_enabled !== true;
   await loadAccounts();
 });
 JS
