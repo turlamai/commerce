@@ -135,7 +135,7 @@ organization and configure **Magic link → Sign in or sign up**. Associate a
 working Email provider with the application's `magicLink` rule. Use
 `%link`, `%code` and `%expireTime` in customized mail content so the
 customer can use the link in the requesting browser or enter the code there
-when reading the mail on another device. Configure signup restrictions and
+when reading the mail on another device. Hide the separate **Signup link** sign-in item while keeping self-signup enabled so customers use a single email entry. Configure signup restrictions and
 required fields so a new customer can finish with just their email. Verify
 sign-in, first signup, the signed email claim and the explicit fresh-email
 challenge for reauthentication on the deployed provider before redirecting
