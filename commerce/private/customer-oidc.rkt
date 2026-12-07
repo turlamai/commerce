@@ -28,12 +28,13 @@
 (define (valid-state? value)
   (and (string? value) (regexp-match? #px"^[0-9a-f]{64}$" value)))
 
+(define (request-cookies request)
+  (for/list ([h (in-list (request-headers/raw request))]
+             #:when (string-ci=? (bytes->string/latin-1 (header-field h)) "cookie"))
+    (bytes->string/latin-1 (header-value h))))
+
 (define (request-browser request)
-  (extract-unique-cookie
-   (for/list ([h (in-list (request-headers/raw request))]
-              #:when (string-ci=? (bytes->string/latin-1 (header-field h)) "cookie"))
-     (bytes->string/latin-1 (header-value h)))
-   login-cookie valid-state?))
+  (extract-unique-cookie (request-cookies request) login-cookie valid-state?))
 
 (define (pending? tx now)
   (< now (+ (login-transaction-started-at tx) login-lifetime)))
@@ -180,9 +181,17 @@
                            (>= authenticated-at (login-transaction-started-at transaction)))))
                 claims))))
 
+  (define (login request)
+    (with-handlers ([exn:fail? (lambda (_) (unavailable))])
+      (define token (and email-sign-in? (extract-customer-session-cookie (request-cookies request))))
+      (define session (and token (with-connection (lambda (conn) (lookup-web-session conn token (clock))))))
+      (if (and session (customer-session-email-verified? session))
+          (response 303 #"See Other" (list (header #"Location" #"/customer")) #"Continue to your account.")
+          (start-login request #f))))
+
   (make-customer-portal-servlet
    #:with-connection with-connection #:origin origin #:clock clock
-   #:login (lambda (request) (start-login request #f))
+   #:login login
    #:reauthenticate (lambda (request) (start-login request #t))
    #:callback (make-customer-login-callback
                #:with-connection with-connection #:adapter adapter
@@ -267,4 +276,44 @@
         (check-equal? (finish fresh-state (list fresh-browser)
                               '((iss . "https://id.example"))) 303)
         (check-equal? (sessions) 2))
+      (lambda () (disconnect db))))
+
+  (test-case "A verified returning customer skips the provider except during reauthentication"
+    (define db (sqlite3-connect #:database 'memory))
+    (dynamic-wind
+      void
+      (lambda ()
+        (initialize-customer-mapping! db)
+        (define now 1000)
+        (define begin #f)
+        (define (provider payload)
+          (cond
+            [(equal? (hash-ref payload 'operation) "begin")
+             (set! begin payload)
+             (hasheq 'authorization_url "https://id.example/authorize")]
+            [else (hasheq 'iss "https://id.example" 'aud "commerce" 'sub "buyer"
+                          'auth_time now 'exp (+ now 3600) 'email_verified #t)]))
+        (define router
+          (make-portal (lambda (operation) (operation db)) "https://portal.example"
+                       "https://id.example" "commerce" provider #f #f (lambda () now)
+                       #:enroll-product (lambda (_) #f) #:hosted-status (lambda (_) #f)))
+        (define (get uri [cookie #f])
+          (router (request #"GET" (string->url uri)
+                           (if cookie (list (header #"Cookie" cookie)) '())
+                           (delay '()) #f "127.0.0.1" 443 "127.0.0.1")))
+        (define (location r) (header-value (headers-assq* #"Location" (response-headers r))))
+        (define (cookie r)
+          (car (regexp-split #rx#";" (header-value (headers-assq* #"Set-Cookie" (response-headers r))))))
+        (define inbound (get "/customer/login"))
+        (check-equal? (location inbound) #"https://id.example/authorize")
+        (define callback
+          (get (string-append "/customer/callback?state=" (hash-ref begin 'state) "&code=ok")
+               (cookie inbound)))
+        (check-equal? (response-code callback) 303)
+        (define session-cookie (cookie callback))
+        (set! begin #f)
+        (check-equal? (location (get "/customer/login" session-cookie)) #"/customer")
+        (check-false begin)
+        (check-equal? (location (get "/customer/reauthenticate" session-cookie)) #"https://id.example/authorize")
+        (check-true (hash-ref begin 'reauthenticate)))
       (lambda () (disconnect db)))))
