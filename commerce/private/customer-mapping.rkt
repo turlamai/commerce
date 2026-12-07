@@ -50,6 +50,10 @@
        revoked_at INTEGER,
        FOREIGN KEY (customer_id) REFERENCES commerce_customer_identity_v1(customer_id)
      )")
+  (unless (member "email_verified"
+                  (for/list ([row (in-list (query-rows conn "PRAGMA table_info(commerce_customer_web_session_v1)"))])
+                    (vector-ref row 1)))
+    (query-exec conn "ALTER TABLE commerce_customer_web_session_v1 ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0"))
   (query-exec conn
     "CREATE TABLE IF NOT EXISTS commerce_recovery_grant_v1 (
        digest BLOB PRIMARY KEY NOT NULL,

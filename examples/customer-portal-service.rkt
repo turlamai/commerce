@@ -14,6 +14,7 @@
   (define issuer #f)
   (define service-id #f)
   (define identity-logout #f)
+  (define publy-hosted? #f)
   (command-line
    #:program "customer-portal-service"
    #:once-each
@@ -22,6 +23,7 @@
    [("--recovery-nonce-db") file "Provisioned recovery nonce SQLite database" (set! replay-db file)]
    [("--recovery-issuer") id "Configured Publy recovery issuer" (set! issuer id)]
    [("--recovery-service-id") id "Configured Publy recovery service" (set! service-id id)]
+   [("--publy-hosted") "Enable Publy hosted purchase with verified email" (set! publy-hosted? #t)]
    [("--identity-logout") url "HTTPS sign-out URL on the OIDC issuer origin" (set! identity-logout url)]
    #:args (database origin oidc-client oidc-config listen-port)
    (define port (string->number listen-port))
@@ -30,6 +32,8 @@
    (define settings (list publy-socket recovery-key replay-db issuer service-id))
    (unless (or (andmap values settings) (not (ormap values settings)))
      (error 'customer-portal-service "Publy recovery requires all five recovery options"))
+   (when (and publy-hosted? (not publy-socket))
+     (error 'customer-portal-service "Publy hosted purchase requires its private socket"))
    (define (with-connection operation)
      (define db (sqlite3-connect #:database database #:mode 'read/write
                                 #:busy-retry-delay 0.05 #:busy-retry-limit 40))
@@ -58,6 +62,8 @@
        #:recovery-service recovery-service
        #:verify-product (and publy-socket (make-publy-ownership-verifier publy-socket))
        #:deliver-product (and publy-socket (make-publy-key-deliverer publy-socket))
+       #:enroll-product (and publy-hosted? (make-publy-account-enroller publy-socket))
+       #:hosted-status (and publy-hosted? (make-publy-hosted-status publy-socket))
        #:identity-logout identity-logout))
    (storage-close (open-sqlite-commerce-storage database))
    (serve/servlet portal #:listen-ip "127.0.0.1" #:port port

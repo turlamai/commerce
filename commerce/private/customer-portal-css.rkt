@@ -24,6 +24,12 @@ button:disabled { cursor: default; opacity: .6; }
 :focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }
 li { overflow-wrap: anywhere; margin: 12px 0; }
 [hidden] { display: none !important; }
+#checkout-qr { display: block; width: min(100%, 240px); height: auto; margin: 12px 0; }
+#checkout-link, #setup-link { display: inline-block; padding: 8px 0; }
+#hosted button, #accounts button { margin: 4px 4px 4px 0; }
+#previous-account { margin-bottom: 16px; }
+#previous-account summary { cursor: pointer; }
+#key-value { display: block; overflow-wrap: anywhere; margin: 12px 0; }
 #status { min-height: 1.6em; overflow-wrap: anywhere; }
 CSS
 ))))

@@ -61,6 +61,14 @@ func TestAuthorizationCodeFlow(t *testing.T) {
 			"nonce": proof.Nonce, "iat": now, "auth_time": now, "exp": now + 600}
 		switch r.FormValue("code") {
 		case "valid", "invalid-signature":
+		case "verified-email":
+			fields["email"] = "fixture@example.test"
+			fields["email_verified"] = true
+		case "unverified-email":
+			fields["email"] = "fixture@example.test"
+			fields["email_verified"] = false
+		case "missing-email":
+			fields["email_verified"] = true
 		case "wrong-nonce":
 			fields["nonce"] = "other"
 		case "wrong-issuer":
@@ -127,11 +135,36 @@ func TestAuthorizationCodeFlow(t *testing.T) {
 			finish := request{Operation: "finish", Nonce: proof.Nonce, Verifier: proof.Verifier, Code: code}
 			got, err := run(cfg, finish)
 			if code == "valid" {
-				if err != nil || got != (claims{cfg.Issuer, cfg.ClientID, "opaque-subject", now, now + 600}) {
+				if err != nil || got != (claims{cfg.Issuer, cfg.ClientID, "opaque-subject", now, now + 600, false}) {
 					t.Fatalf("valid token rejected: %v", err)
 				}
 			} else if err == nil {
 				t.Fatal("invalid token accepted")
+			}
+		})
+	}
+	proof.EmailSignIn = true
+	result, err = run(cfg, proof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth, err = url.Parse(result.(map[string]string)["authorization_url"])
+	if err != nil || auth.Query().Get("scope") != "openid email" {
+		t.Fatal("email sign-in must request the email scope")
+	}
+	for _, code := range []string{"verified-email", "unverified-email", "missing-email"} {
+		t.Run(code, func(t *testing.T) {
+			finish := request{Operation: "finish", Nonce: proof.Nonce, Verifier: proof.Verifier, Code: code, EmailSignIn: true}
+			got, err := run(cfg, finish)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.(claims).EmailVerified != (code == "verified-email") {
+				t.Fatal("email verification requires a signed true claim and an email")
+			}
+			raw, err := json.Marshal(got)
+			if err != nil || strings.Contains(string(raw), "@example.test") {
+				t.Fatal("email address left the OIDC helper")
 			}
 		})
 	}

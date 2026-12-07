@@ -59,3 +59,21 @@ racket examples/customer-portal-service.rkt /path/to/isolated-commerce.db \
 持久化一次交付许可，再联系 Publy。浏览器生成不可导出的私钥并解密替换 Key，
 Commerce 只接收密文。交付中断后须重新登录并申请换发，随后第一把未送达的 Key 失效。
 账号恢复不授予付费权益。
+
+## Publy 邮箱开通
+
+Publy 采用 NowPay Direct 时，可以在配齐换 Key 参数的门户服务上加
+`--publy-hosted`，并启用 OIDC 客户端的邮箱登录。门户请求 `openid email`，
+要求签名后的 ID token 同时包含邮箱和 `email_verified: true`。门户会话只保存验证
+结果，Commerce 用签名签发方和区分大小写的 subject 稳定识别用户。
+
+在独立的 Casdoor 客户应用里，为该组织开启自助注册，并将登录方式设为
+**Magic link → Sign in or sign up**。把可用的邮件 Provider 按 `magicLink`
+规则关联到应用。自定义邮件可用 `%link`、`%code` 和 `%expireTime`，
+让用户在发起登录的浏览器打开链接，或在另一台设备看邮件后回到原浏览器输入验证码。
+配置好注册限制和必填项，让新用户用邮箱即可完成注册。切换公开购买入口前，
+在实际身份服务验证首次注册、再次登录、签名邮箱声明和换 Key 时的重新身份验证。
+
+门户通过私有 socket 获取产品账户标识，请求与已登录客户关联。付费能力继续由产品
+验证 Permit 凭证后开放。已关联的账户优先使用，开通过程因服务或数据库故障中断时，
+用户可用同一身份安全重试。

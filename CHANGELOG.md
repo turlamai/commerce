@@ -6,6 +6,9 @@ All notable changes to Commerce are documented here. The format is based on
 
 ## Unreleased
 
+- Add an opt-in verified-email Publy purchase and renewal flow in the customer
+  portal, backed by private product enrollment and existing encrypted key delivery.
+
 - Add an isolated Casdoor staging relay for Resend registration and password
   reset email verification. The relay uses an encrypted SMTP credential and
   limits sending to one test recipient.

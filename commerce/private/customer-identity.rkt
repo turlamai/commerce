@@ -9,6 +9,7 @@
          customer-session-id
          customer-session-authenticated-at
          customer-session-active?
+         customer-session-email-verified?
          persist-customer-session!
          lookup-web-session
          revoke-web-session!
@@ -18,7 +19,7 @@
 (require db racket/random openssl/sha1 "customer-mapping.rkt")
 
 (struct identity-adapter (issuer audience verify clock) )
-(struct customer-session (id authenticated-at expires-at))
+(struct customer-session (id authenticated-at expires-at email-verified?))
 
 (define (bounded? x n)
   (and (string? x) (<= 1 (string-length x) n)))
@@ -57,7 +58,8 @@
               (timestamp? auth-time) (timestamp? exp)
               (<= auth-time now) (< now exp)
               (customer-session
-               (resolve-customer-id! conn iss sub) auth-time exp)))))
+               (resolve-customer-id! conn iss sub) auth-time exp
+               (eq? (hash-ref claims 'email_verified #f) #t))))))
 
 (define (customer-session-recent? session now #:max-age [max-age 300])
   (and (customer-session? session) (timestamp? now)
@@ -96,23 +98,25 @@
   (define csrf (random-token "csrf_"))
   (query-exec conn
     "INSERT INTO commerce_customer_web_session_v1
-       (digest, csrf_digest, customer_id, authenticated_at, created_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?)"
+       (digest, csrf_digest, customer_id, authenticated_at, created_at, expires_at, email_verified)
+     VALUES (?, ?, ?, ?, ?, ?, ?)"
     (token-digest token) (token-digest csrf)
     (customer-session-id session) (customer-session-authenticated-at session)
-    now (min (+ now 28800) (customer-session-expires-at session)))
+    now (min (+ now 28800) (customer-session-expires-at session))
+    (if (customer-session-email-verified? session) 1 0))
   (values token csrf))
 
 (define (lookup-web-session conn token now)
   (and (session-token? token) (timestamp? now)
        (let ([row (query-maybe-row conn
-                    "SELECT customer_id, authenticated_at, expires_at
+                    "SELECT customer_id, authenticated_at, expires_at, email_verified
                      FROM commerce_customer_web_session_v1
                      WHERE digest = ? AND revoked_at IS NULL
                        AND created_at <= ? AND expires_at > ?"
                     (token-digest token) now now)])
          (and row (customer-session (vector-ref row 0)
-                                    (vector-ref row 1) (vector-ref row 2))))))
+                                    (vector-ref row 1) (vector-ref row 2)
+                                    (= 1 (vector-ref row 3)))))))
 
 (define (web-session-csrf-valid? conn token csrf now)
   (and (session-token? token) (csrf-token? csrf) (timestamp? now)
