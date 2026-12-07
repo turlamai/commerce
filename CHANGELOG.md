@@ -6,6 +6,9 @@ All notable changes to Commerce are documented here. The format is based on
 
 ## Unreleased
 
+- Present the Publy offer, purchase status and API key controls in one branded
+  customer portal. Automatically show the hosted status for a single linked account.
+
 - Add an opt-in verified-email Publy purchase and renewal flow in the customer
   portal, backed by private product enrollment and existing encrypted key delivery.
 
