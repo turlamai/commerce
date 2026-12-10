@@ -102,9 +102,15 @@ function resetCheckout() {
   byId("checkout-link").hidden = byId("checkout-qr").hidden = byId("refresh-hosted").hidden = byId("setup-link").hidden = true;
   byId("checkout-link").removeAttribute("href");
   byId("setup-link").removeAttribute("href");
+  byId("first-draft").hidden = true;
+  byId("account-key").hidden = !managedAccount || !deliveryEnabled;
+  byId("account-key-heading").textContent = "API Key";
+  byId("account-key-default").hidden = false;
+  byId("account-key-onboarding").hidden = true;
   byId("checkout-qr").removeAttribute("src");
 }
 async function showCheckout(account) {
+  if (checkoutAccount && checkoutAccount !== account) clearKey();
   resetCheckout();
   checkoutAccount = account;
   byId("hosted-state").textContent = "正在核对权益…";
@@ -123,27 +129,43 @@ async function showCheckout(account) {
     const expires = new Date(result.validUntil);
     const display = Number.isNaN(expires.getTime()) ? result.validUntil :
       new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Shanghai" }).format(expires);
-    byId("hosted-state").textContent = "托管已生效，有效期至 " + display + "。";
+    byId("hosted-state").textContent = "托管已生效，有效期至 " + display + "。按下面三步投递第一篇草稿。";
+    byId("first-draft").hidden = false;
+    byId("account-key").hidden = !deliveryEnabled;
+    byId("account-key-heading").textContent = "1. 准备 Publy Key";
+    byId("account-key-default").hidden = true;
+    byId("account-key-onboarding").hidden = false;
     if (result.setupUrl?.startsWith("https://")) {
       byId("setup-link").href = result.setupUrl;
       byId("setup-link").hidden = false;
     }
     return;
   }
-  if (!result.purchaseUrl && !result.qrDataUrl) {
+  const link = result.purchaseUrl;
+  const hasPaymentLink = typeof link === "string" &&
+    (link.startsWith("https://") || link.startsWith("alipays://platformapi/startapp?"));
+  const hasPaymentQr = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(result.qrDataUrl);
+  if (!hasPaymentLink && !hasPaymentQr) {
     byId("hosted-state").textContent = "当前暂未开放购买。";
     return;
   }
-  byId("refresh-hosted").textContent = "已完成付款，刷新权益";
-  byId("hosted-state").textContent = "请通过支付宝付款。付款后回来刷新权益。";
-  if (result.purchaseUrl?.startsWith("https://") || result.purchaseUrl?.startsWith("alipays://platformapi/startapp")) {
-    byId("checkout-link").href = result.purchaseUrl;
+  const mobile = navigator.userAgentData?.mobile ||
+    /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (mobile && hasPaymentLink) {
+    byId("hosted-state").textContent = "在支付宝付款后，返回这里刷新权益。";
+    byId("checkout-link").href = link;
     byId("checkout-link").hidden = false;
-  }
-  if (/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(result.qrDataUrl)) {
+  } else if (hasPaymentQr) {
+    byId("hosted-state").textContent = "请用手机支付宝「扫一扫」扫描二维码。付款后回来刷新权益。";
     byId("checkout-qr").src = result.qrDataUrl;
     byId("checkout-qr").hidden = false;
+  } else {
+    byId("hosted-state").textContent = "暂时无法显示付款二维码。请重试，或用手机打开此页面付款。";
+    byId("refresh-hosted").textContent = "重新加载付款方式";
+    return;
   }
+  byId("refresh-hosted").textContent = "已完成付款，刷新权益";
 }
 byId("enroll").addEventListener("click", () => run(async () => {
   const result = await api("enroll", {});
@@ -155,7 +177,10 @@ function requestKey(account) {
   if (busy || (hostedEnabled && !window.confirm("如果已有 API Key，生成新 Key 后原 Key 会立即失效。继续？"))) return;
   run(() => replaceKey(account));
 }
-byId("get-key").addEventListener("click", () => { if (managedAccount) requestKey(managedAccount); });
+byId("get-key").addEventListener("click", () => {
+  const account = byId("first-draft").hidden ? managedAccount : checkoutAccount;
+  if (account) requestKey(account);
+});
 byId("refresh-hosted").addEventListener("click", () => {
   if (checkoutAccount) run(() => showCheckout(checkoutAccount));
 });

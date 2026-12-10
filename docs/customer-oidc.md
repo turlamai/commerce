@@ -123,6 +123,9 @@ invalidates the undelivered key. This flow grants no paid rights.
 
 ## Verified-email purchase for Publy
 
+On a computer, scan the checkout QR code with the Alipay app on your phone.
+On a phone, select **Open the Alipay app to pay**. If the QR code is temporarily unavailable on a computer, reload the payment options or continue on your phone.
+
 For a Publy deployment with NowPay Direct, pass `--publy-hosted` alongside
 the complete key delivery configuration and use an OIDC client configured for
 email sign-in. The portal requests `openid email` and requires an ID token
@@ -146,3 +149,8 @@ Requests are bound to the signed-in customer, and the product's Permit
 decision controls active access. Existing links take precedence over
 enrolling a new account. In-flight enrollment can be retried with the same
 customer identity after a service or database failure.
+
+When the portal confirms access, it guides the signed-in customer through saving a
+Publy Key, connecting a WeChat Official Account, and sending a first draft from
+the browser workbench or the Obsidian plugin. Both use the same account and Key.
+The customer reviews and publishes the draft in WeChat.

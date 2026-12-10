@@ -6,6 +6,11 @@ All notable changes to Commerce are documented here. The format is based on
 
 ## Unreleased
 
+- Show the Alipay QR code on desktop and the app payment link on mobile in
+  the Publy customer portal. After payment is confirmed, guide customers through
+  obtaining a key, connecting an Official Account, and sending their first draft
+  from the browser workbench or the Obsidian plugin.
+
 - Present the Publy offer, purchase status and API key controls in one branded
   customer portal. Automatically show the hosted status for a single linked account.
 

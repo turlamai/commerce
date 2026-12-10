@@ -4,6 +4,7 @@
          commerce/private/customer-identity
          commerce/private/customer-login-callback
          commerce/private/customer-portal-servlet
+         commerce/private/customer-portal
          commerce/private/recovery-servlet commerce/hosted-auth)
 
 (define (req method target [headers '()] [body #f])
@@ -17,6 +18,15 @@
   (for/first ([h (in-list (response-headers response))]
               #:when (bytes=? (header-field h) name))
     (header-value h)))
+
+(test-case "hosted portal starts with checkout and post-payment actions hidden"
+  (define body (response-body (customer-portal-page #:hosted? #t)))
+  (check-regexp-match #rx#"id=\"checkout-link\" hidden" body)
+  (check-regexp-match #rx#"id=\"checkout-qr\" hidden" body)
+  (check-regexp-match #rx#"id=\"account-key\" hidden" body)
+  (check-regexp-match #rx#"id=\"first-draft\" hidden" body)
+  (check-regexp-match #rx#"https://publy-api[.]jrtx[.]site/workbench/" body)
+  (check-regexp-match #rx#"https://community[.]obsidian[.]md/plugins/publy" body))
 
 (test-case "portal routes and trusted callback establish a browser session"
   (define conn (sqlite3-connect #:database 'memory))

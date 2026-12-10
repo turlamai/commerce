@@ -53,7 +53,7 @@ li { overflow-wrap: anywhere; margin: 12px 0; }
 .publy-portal h3 { font-size: 1rem; }
 .publy-portal p { color: var(--muted); }
 .publy-portal .entry > div p { max-width: 36ch; margin: 16px 0 24px; }
-.publy-portal .offer, .publy-portal #hosted, .publy-portal #account-key, .publy-portal #delivered-key, .publy-portal #previous-account { border: 1px solid var(--line); border-radius: 14px; padding: clamp(18px, 3vw, 28px); background: var(--card); }
+.publy-portal .offer, .publy-portal #hosted, .publy-portal #first-draft, .publy-portal #account-key, .publy-portal #delivered-key, .publy-portal #previous-account { border: 1px solid var(--line); border-radius: 14px; padding: clamp(18px, 3vw, 28px); background: var(--card); }
 .publy-portal .offer { padding: clamp(20px, 4vw, 32px); }
 .publy-portal .offer p { margin: 6px 0; }
 .publy-portal .offer .offer-note { margin: 12px 0 0; font-size: .83rem; }
@@ -75,6 +75,14 @@ li { overflow-wrap: anywhere; margin: 12px 0; }
 .publy-portal #hosted-state { margin: 12px 0; }
 .publy-portal #hosted-state:empty, .publy-portal #generic-reauth:empty, .publy-portal #accounts:empty { display: none; }
 .publy-portal #reauth-info { margin: 14px 0 0; font-size: .9rem; }
+.publy-portal .onboarding-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.publy-portal #setup-link { background: var(--accent); color: var(--on-accent); }
+.publy-portal .onboarding-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin: 12px 0 18px; }
+.publy-portal .onboarding-paths h3, .publy-portal .onboarding-paths p { margin: 0 0 8px; }
+.publy-portal .onboarding-paths code { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .publy-portal .onboarding-paths { grid-template-columns: 1fr; }
+}
 .publy-portal #identity-logout { margin-inline-start: 12px; }
 .publy-portal #key-value { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .publy-portal #status { max-width: 720px; margin-inline: auto; }
