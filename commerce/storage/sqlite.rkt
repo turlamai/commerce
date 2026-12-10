@@ -927,7 +927,14 @@ SQL
      (raise-commerce
       'unsupported-schema-version
       "Commerce storage schema version is unsupported"
-      (hash 'expected schema-version 'actual stored-version))]))
+      (hash 'expected schema-version 'actual stored-version))]
+    ;; Earlier v10 releases created sessions without the email verification field.
+    [(zero? (query-value connection
+             "SELECT COUNT(*) FROM pragma_table_info('commerce_customer_web_session_v1')
+              WHERE name = 'email_verified'"))
+     (call-with-transaction connection
+       (lambda () (initialize-customer-mapping! connection))
+       #:option 'immediate)]))
 
 (define (write-order! connection order journal-sequence processed-at)
   (query-exec

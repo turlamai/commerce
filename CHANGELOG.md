@@ -6,6 +6,9 @@ All notable changes to Commerce are documented here. The format is based on
 
 ## Unreleased
 
+- Add the verified-email session column when opening an older SQLite schema v10
+  database, preserving existing sessions and their verification status.
+
 - Present the Publy offer, purchase status and API key controls in one branded
   customer portal. Automatically show the hosted status for a single linked account.
 

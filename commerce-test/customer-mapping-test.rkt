@@ -1,6 +1,7 @@
 #lang racket/base
 (require rackunit db racket/file commerce/private/customer-mapping
-         commerce/storage commerce/storage/sqlite commerce/backup)
+         commerce/storage commerce/storage/sqlite commerce/backup
+         commerce/private/customer-identity)
 (module+ test
   (define file (make-temporary-file "commerce-customer-~a.sqlite"))
   (define conn #f)
@@ -99,6 +100,42 @@
         (set! storage (open-sqlite-commerce-storage backup #:read-only? #t))
         (storage-close storage))
       (lambda () (delete-directory/files dir)))))
+
+
+(module+ test
+  (test-case "writable open repairs existing v10 sessions before verified login"
+    (define file (make-temporary-file "commerce-customer-v10-~a.sqlite"))
+    (define conn #f)
+    (define issuer "https://id.example")
+    (define audience "commerce")
+    (define adapter (make-customer-identity-adapter #:issuer issuer
+                      #:audience audience #:verify values #:clock (lambda () 1000)))
+    (define (claims verified?)
+      (hasheq 'iss issuer 'aud audience 'sub "existing"
+              'auth_time 1000 'exp 1200 'email_verified verified?))
+    (dynamic-wind
+      void
+      (lambda ()
+        (storage-close (open-sqlite-commerce-storage file))
+        (set! conn (sqlite3-connect #:database file #:mode 'read/write))
+        (define original (authenticate-customer adapter conn (claims #f)))
+        (define-values (old-token _old-csrf) (persist-customer-session! conn original 1000))
+        (query-exec conn "ALTER TABLE commerce_customer_web_session_v1 DROP COLUMN email_verified")
+        (disconnect conn)
+        (storage-close (open-sqlite-commerce-storage file))
+        (storage-close (open-sqlite-commerce-storage file))
+        (set! conn (sqlite3-connect #:database file #:mode 'read/write))
+        (check-equal? (query-value conn "PRAGMA user_version") 10)
+        (define prior (lookup-web-session conn old-token 1001))
+        (check-equal? (customer-session-id prior) (customer-session-id original))
+        (check-false (customer-session-email-verified? prior))
+        (define verified (authenticate-customer adapter conn (claims #t)))
+        (define-values (new-token _new-csrf) (persist-customer-session! conn verified 1001))
+        (check-true (customer-session-email-verified? (lookup-web-session conn new-token 1001)))
+        (check-equal? (query-value conn "SELECT COUNT(*) FROM commerce_customer_web_session_v1") 2))
+      (lambda ()
+        (when (and conn (connected? conn)) (disconnect conn))
+        (delete-file file)))))
 
 (module+ test
   (test-case "product account ownership cannot be transferred by retry"
